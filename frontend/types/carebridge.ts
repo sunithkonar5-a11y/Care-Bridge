@@ -1,0 +1,146 @@
+export type Language = "en" | "bn";
+
+export type AppScreen =
+  | "dashboard"
+  | "add-visit"
+  | "visits"
+  | "briefing"
+  | "profile"
+  | "settings";
+
+export interface Allergy {
+  allergy_id: number;
+  allergy_name: string;
+  severity: string;
+  status: "active" | "inactive";
+}
+
+export interface PatientProfile {
+  patient_id: number;
+  patient_code: string;
+  name: string;
+  date_of_birth?: string | null;
+  age?: number | null;
+  phone: string;
+  blood_group?: string | null;
+  preferred_language: Language;
+  next_follow_up_note?: string | null;
+  allergies: Allergy[];
+  created_at: string;
+}
+
+export interface Medicine {
+  medicine_id?: number;
+  medicine_name: string;
+  dosage?: string | null;
+  frequency?: string | null;
+  duration?: string | null;
+  instructions?: string | null;
+}
+
+export interface MedicalTest {
+  test_id?: number;
+  test_name: string;
+  test_date?: string | null;
+  result?: string | null;
+  status: "ordered" | "completed" | "cancelled";
+}
+
+export interface Visit {
+  visit_id: number;
+  patient_id: number;
+  hospital_name: string;
+  doctor_name?: string | null;
+  visit_date: string;
+  diagnosis?: string | null;
+  notes?: string | null;
+  follow_up_date?: string | null;
+  medicines: Medicine[];
+  tests: MedicalTest[];
+  created_at: string;
+}
+
+export interface ExtractedMedicine {
+  name: string;
+  dosage?: string | null;
+  frequency?: string | null;
+  duration?: string | null;
+  instructions?: string | null;
+  verification_required: boolean;
+}
+
+export interface ExtractedTest {
+  name: string;
+  status: "ordered" | "completed" | "cancelled";
+  result?: string | null;
+}
+
+export interface ExtractedPrescriptionData {
+  patient_name?: string | null;
+  hospital_name?: string | null;
+  doctor_name?: string | null;
+  prescription_date?: string | null;
+  diagnosis?: string | null;
+  medicines: ExtractedMedicine[];
+  tests: ExtractedTest[];
+  follow_up?: string | null;
+  allergies_mentioned: string[];
+  uncertain_fields: string[];
+}
+
+export interface PrescriptionDocument {
+  document_id: number;
+  visit_id?: number | null;
+  original_filename: string;
+  mime_type: string;
+  extracted_text?: string | null;
+  extracted_data?: ExtractedPrescriptionData | null;
+  ocr_provider?: string | null;
+  verification_status: "pending" | "verified" | "rejected";
+  uploaded_at: string;
+  local_preview_url?: string;
+}
+
+export interface SafetyAlert {
+  alert_type: "allergy_clash" | "repeat_test";
+  severity: "high" | "medium" | "info";
+  title: string;
+  message: string;
+  item: string;
+}
+
+export interface SafetyCheckResponse {
+  alerts: SafetyAlert[];
+  has_allergy_clash: boolean;
+  has_repeat_test: boolean;
+}
+
+export interface DoctorBriefing {
+  patient_name: string;
+  patient_code: string;
+  age?: number | null;
+  generated_at: string;
+  key_medical_history: string[];
+  recent_visit_label?: string | null;
+  recent_visit_details: string[];
+  active_allergies: string[];
+  allergy_alert_banner?: string | null;
+  recent_tests: string[];
+  memory_highlights: string[];
+  safety_alerts: SafetyAlert[];
+  summary_text: string;
+}
+
+export interface MemoryEntry {
+  memory_id: string;
+  category: string;
+  summary: string;
+  source: string;
+  recorded_at: string;
+}
+
+export interface MemoryResponse {
+  provider: string;
+  items: MemoryEntry[];
+  total: number;
+}

@@ -1,0 +1,234 @@
+from datetime import date, datetime
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+# --- Auth & Patient Schemas ---
+
+class LoginRequest(BaseModel):
+    phone: str = Field(..., min_length=3, max_length=32)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    is_guest: bool = False
+    patient: "PatientProfileOut"
+
+
+class AllergyIn(BaseModel):
+    allergy_name: str = Field(..., min_length=1, max_length=120)
+    severity: str = Field(default="High", max_length=40)
+    status: Literal["active", "inactive"] = "active"
+
+
+class AllergyOut(AllergyIn):
+    allergy_id: int
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PatientProfileOut(BaseModel):
+    patient_id: int
+    patient_code: str
+    name: str
+    date_of_birth: Optional[date] = None
+    age: Optional[int] = None
+    phone: str
+    blood_group: Optional[str] = None
+    preferred_language: str = "en"
+    next_follow_up_note: Optional[str] = None
+    allergies: List[AllergyOut] = []
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PatientUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    date_of_birth: Optional[date] = None
+    phone: Optional[str] = Field(default=None, min_length=3, max_length=32)
+    blood_group: Optional[str] = Field(default=None, max_length=16)
+    preferred_language: Optional[Literal["en", "bn"]] = None
+    next_follow_up_note: Optional[str] = Field(default=None, max_length=120)
+
+
+# --- Medicines & Tests ---
+
+class MedicineIn(BaseModel):
+    medicine_name: str = Field(..., min_length=1, max_length=160)
+    dosage: Optional[str] = Field(default=None, max_length=80)
+    frequency: Optional[str] = Field(default=None, max_length=80)
+    duration: Optional[str] = Field(default=None, max_length=80)
+    instructions: Optional[str] = None
+
+
+class MedicineOut(MedicineIn):
+    medicine_id: int
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MedicalTestIn(BaseModel):
+    test_name: str = Field(..., min_length=1, max_length=160)
+    test_date: Optional[date] = None
+    result: Optional[str] = Field(default=None, max_length=255)
+    status: Literal["ordered", "completed", "cancelled"] = "ordered"
+
+
+class MedicalTestOut(MedicalTestIn):
+    test_id: int
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Visits ---
+
+class VisitCreateRequest(BaseModel):
+    hospital_name: str = Field(..., min_length=1, max_length=160)
+    doctor_name: Optional[str] = Field(default=None, max_length=120)
+    visit_date: date
+    diagnosis: Optional[str] = Field(default=None, max_length=255)
+    notes: Optional[str] = None
+    follow_up_date: Optional[str] = Field(default=None, max_length=64)
+    medicines: List[MedicineIn] = []
+    tests: List[MedicalTestIn] = []
+    allergies: List[str] = []
+
+
+class VisitUpdateRequest(BaseModel):
+    hospital_name: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    doctor_name: Optional[str] = Field(default=None, max_length=120)
+    visit_date: Optional[date] = None
+    diagnosis: Optional[str] = Field(default=None, max_length=255)
+    notes: Optional[str] = None
+    follow_up_date: Optional[str] = Field(default=None, max_length=64)
+    medicines: Optional[List[MedicineIn]] = None
+    tests: Optional[List[MedicalTestIn]] = None
+
+
+class VisitOut(BaseModel):
+    visit_id: int
+    patient_id: int
+    hospital_name: str
+    doctor_name: Optional[str] = None
+    visit_date: date
+    diagnosis: Optional[str] = None
+    notes: Optional[str] = None
+    follow_up_date: Optional[str] = None
+    medicines: List[MedicineOut] = []
+    tests: List[MedicalTestOut] = []
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Prescription OCR & Groq Extraction Schemas (PRD Section 7.4) ---
+
+class ExtractedMedicine(BaseModel):
+    name: str
+    dosage: Optional[str] = None
+    frequency: Optional[str] = None
+    duration: Optional[str] = None
+    instructions: Optional[str] = None
+    verification_required: bool = True
+
+
+class ExtractedTest(BaseModel):
+    name: str
+    status: Literal["ordered", "completed", "cancelled"] = "ordered"
+    result: Optional[str] = None
+
+
+class ExtractedPrescriptionData(BaseModel):
+    patient_name: Optional[str] = None
+    hospital_name: Optional[str] = None
+    doctor_name: Optional[str] = None
+    prescription_date: Optional[str] = None
+    diagnosis: Optional[str] = None
+    medicines: List[ExtractedMedicine] = []
+    tests: List[ExtractedTest] = []
+    follow_up: Optional[str] = None
+    allergies_mentioned: List[str] = []
+    uncertain_fields: List[str] = []
+
+
+class PrescriptionDocumentOut(BaseModel):
+    document_id: int
+    visit_id: Optional[int] = None
+    original_filename: str
+    mime_type: str
+    extracted_text: Optional[str] = None
+    extracted_data: Optional[ExtractedPrescriptionData] = None
+    ocr_provider: Optional[str] = None
+    verification_status: Literal["pending", "verified", "rejected"]
+    uploaded_at: datetime
+
+
+class PrescriptionVerifyRequest(BaseModel):
+    hospital_name: str = Field(..., min_length=1, max_length=160)
+    doctor_name: Optional[str] = Field(default=None, max_length=120)
+    visit_date: date
+    diagnosis: Optional[str] = Field(default=None, max_length=255)
+    notes: Optional[str] = None
+    follow_up_date: Optional[str] = Field(default=None, max_length=64)
+    medicines: List[MedicineIn] = []
+    tests: List[MedicalTestIn] = []
+    allergies: List[str] = []
+    confirmed: bool = True
+    action: Literal["verify", "reject"] = "verify"
+
+
+# --- Safety Check & Doctor Briefing & Memory ---
+
+class SafetyCheckRequest(BaseModel):
+    medicines: List[str] = []
+    tests: List[str] = []
+    diagnosis: Optional[str] = None
+
+
+class SafetyAlertOut(BaseModel):
+    alert_type: Literal["allergy_clash", "repeat_test"]
+    severity: Literal["high", "medium", "info"]
+    title: str
+    message: str
+    item: str
+
+
+class SafetyCheckResponse(BaseModel):
+    alerts: List[SafetyAlertOut] = []
+    has_allergy_clash: bool = False
+    has_repeat_test: bool = False
+
+
+class BriefingRequest(BaseModel):
+    reason_for_visit: Optional[str] = None
+
+
+class DoctorBriefingOut(BaseModel):
+    patient_name: str
+    patient_code: str
+    age: Optional[int] = None
+    generated_at: datetime
+    key_medical_history: List[str]
+    recent_visit_label: Optional[str] = None
+    recent_visit_details: List[str]
+    active_allergies: List[str]
+    allergy_alert_banner: Optional[str] = None
+    recent_tests: List[str]
+    memory_highlights: List[str]
+    safety_alerts: List[SafetyAlertOut] = []
+    summary_text: str
+
+
+class MemoryEntryOut(BaseModel):
+    memory_id: str
+    category: str
+    summary: str
+    source: str
+    recorded_at: str
+
+
+class MemoryResponse(BaseModel):
+    provider: str
+    items: List[MemoryEntryOut]
+    total: int

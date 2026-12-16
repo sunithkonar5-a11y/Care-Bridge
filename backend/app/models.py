@@ -1,0 +1,120 @@
+from datetime import date, datetime, timezone
+
+from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import relationship
+
+from app.database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Patient(Base):
+    __tablename__ = "patients"
+
+    patient_id = Column(Integer, primary_key=True, index=True)
+    patient_code = Column(String(32), unique=True, index=True, nullable=False, default="CB-001")
+    name = Column(String(120), nullable=False)
+    date_of_birth = Column(Date, nullable=True)
+    phone = Column(String(32), unique=True, index=True, nullable=False)
+    password_hash = Column(String(128), nullable=False)
+    blood_group = Column(String(16), nullable=True)
+    preferred_language = Column(String(8), nullable=False, default="en")
+    next_follow_up_note = Column(String(120), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    visits = relationship("Visit", back_populates="patient", cascade="all, delete-orphan")
+    allergies = relationship("Allergy", back_populates="patient", cascade="all, delete-orphan")
+    prescription_documents = relationship(
+        "PrescriptionDocument", back_populates="patient", cascade="all, delete-orphan"
+    )
+    sessions = relationship("AuthSession", back_populates="patient", cascade="all, delete-orphan")
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+
+    token = Column(String(128), primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.patient_id", ondelete="CASCADE"), nullable=False)
+    is_guest = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    patient = relationship("Patient", back_populates="sessions")
+
+
+class Visit(Base):
+    __tablename__ = "visits"
+
+    visit_id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.patient_id", ondelete="CASCADE"), nullable=False, index=True)
+    hospital_name = Column(String(160), nullable=False)
+    doctor_name = Column(String(120), nullable=True)
+    visit_date = Column(Date, nullable=False, default=date.today)
+    diagnosis = Column(String(255), nullable=True)
+    notes = Column(Text, nullable=True)
+    follow_up_date = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    patient = relationship("Patient", back_populates="visits")
+    medicines = relationship("Medicine", back_populates="visit", cascade="all, delete-orphan")
+    tests = relationship("MedicalTest", back_populates="visit", cascade="all, delete-orphan")
+    documents = relationship("PrescriptionDocument", back_populates="visit")
+
+
+class Medicine(Base):
+    __tablename__ = "medicines"
+
+    medicine_id = Column(Integer, primary_key=True, index=True)
+    visit_id = Column(Integer, ForeignKey("visits.visit_id", ondelete="CASCADE"), nullable=False, index=True)
+    medicine_name = Column(String(160), nullable=False)
+    dosage = Column(String(80), nullable=True)
+    frequency = Column(String(80), nullable=True)
+    duration = Column(String(80), nullable=True)
+    instructions = Column(Text, nullable=True)
+
+    visit = relationship("Visit", back_populates="medicines")
+
+
+class Allergy(Base):
+    __tablename__ = "allergies"
+
+    allergy_id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.patient_id", ondelete="CASCADE"), nullable=False, index=True)
+    allergy_name = Column(String(120), nullable=False)
+    severity = Column(String(40), nullable=False, default="High")
+    status = Column(String(32), nullable=False, default="active")
+
+    patient = relationship("Patient", back_populates="allergies")
+
+
+class MedicalTest(Base):
+    __tablename__ = "medical_tests"
+
+    test_id = Column(Integer, primary_key=True, index=True)
+    visit_id = Column(Integer, ForeignKey("visits.visit_id", ondelete="CASCADE"), nullable=False, index=True)
+    test_name = Column(String(160), nullable=False)
+    test_date = Column(Date, nullable=True)
+    result = Column(String(255), nullable=True)
+    status = Column(String(32), nullable=False, default="ordered")
+
+    visit = relationship("Visit", back_populates="tests")
+
+
+class PrescriptionDocument(Base):
+    __tablename__ = "prescription_documents"
+
+    document_id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.patient_id", ondelete="CASCADE"), nullable=False, index=True)
+    visit_id = Column(Integer, ForeignKey("visits.visit_id", ondelete="SET NULL"), nullable=True, index=True)
+    file_path = Column(String(512), nullable=False)
+    original_filename = Column(String(255), nullable=False)
+    mime_type = Column(String(80), nullable=False)
+    extracted_text = Column(Text, nullable=True)
+    extracted_json = Column(Text, nullable=True)
+    ocr_provider = Column(String(64), nullable=True)
+    verification_status = Column(String(32), nullable=False, default="pending")
+    uploaded_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    patient = relationship("Patient", back_populates="prescription_documents")
+    visit = relationship("Visit", back_populates="documents")
