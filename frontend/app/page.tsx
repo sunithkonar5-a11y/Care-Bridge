@@ -13,7 +13,6 @@ import { PrescriptionVerifyModal } from "@/components/PrescriptionVerifyModal";
 import { ProfileSettingsView } from "@/components/ProfileSettingsView";
 import { VisitHistoryView } from "@/components/VisitHistoryView";
 import {
-  RegisterPayload,
   checkSafety,
   clearToken,
   deleteVisit,
@@ -25,8 +24,7 @@ import {
   forgetMemory,
   getStoredToken,
   loginAsGuest,
-  loginWithPhone,
-  registerPatient,
+  logoutSession,
   updateProfile,
 } from "@/services/api";
 import {
@@ -121,15 +119,7 @@ export default function CareBridgeAppPage() {
       .finally(() => setBooting(false));
   }, [loadWorkspaceData]);
 
-  const handleLogin = async (phone: string, password: string) => {
-    await loginWithPhone(phone, password);
-    await loadWorkspaceData();
-    setAuthenticated(true);
-    setScreen("dashboard");
-  };
-
-  const handleRegister = async (payload: RegisterPayload) => {
-    await registerPatient(payload);
+  const handleAuthSuccess = async () => {
     await loadWorkspaceData();
     setAuthenticated(true);
     setScreen("dashboard");
@@ -195,8 +185,8 @@ export default function CareBridgeAppPage() {
     }
   };
 
-  const handleLogout = () => {
-    clearToken();
+  const handleLogout = async () => {
+    await logoutSession();
     setAuthenticated(false);
     setPatient(null);
     setVisits([]);
@@ -219,8 +209,7 @@ export default function CareBridgeAppPage() {
         lang={lang}
         demoMode={demoMode}
         onToggleLang={handleToggleLang}
-        onLogin={handleLogin}
-        onRegister={handleRegister}
+        onAuthSuccess={handleAuthSuccess}
         onGuestLogin={handleGuestLogin}
       />
     );

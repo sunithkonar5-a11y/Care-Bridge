@@ -1,24 +1,81 @@
+import re
 from datetime import date, datetime
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _validate_email_str(v: str) -> str:
+    cleaned = v.strip().lower()
+    if not EMAIL_REGEX.match(cleaned):
+        raise ValueError("Please enter a valid email address.")
+    return cleaned
 
 
 # --- Auth & Patient Schemas ---
 
 class LoginRequest(BaseModel):
-    phone: str = Field(..., min_length=3, max_length=32)
+    identifier: Optional[str] = Field(default=None, min_length=3, max_length=255)
+    phone: Optional[str] = Field(default=None, min_length=3, max_length=255)
+    email: Optional[str] = Field(default=None, min_length=3, max_length=255)
     password: str = Field(..., min_length=1, max_length=72)
+
+    @model_validator(mode="after")
+    def ensure_identifier(self):
+        val = (self.identifier or self.email or self.phone or "").strip()
+        if len(val) < 3:
+            raise ValueError("Email or phone number is required.")
+        self.identifier = val
+        return self
 
 
 class RegisterRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     phone: str = Field(..., min_length=6, max_length=32)
+    email: str = Field(..., min_length=5, max_length=255)
     password: str = Field(..., min_length=6, max_length=72)
     date_of_birth: Optional[date] = None
     blood_group: Optional[str] = Field(default=None, max_length=16)
     preferred_language: Literal["en", "bn"] = "en"
     consent_accepted: bool
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str) -> str:
+        return _validate_email_str(v)
+
+
+class LoginChallengeResponse(BaseModel):
+    status: Literal["otp_required", "email_enrollment_required"]
+    challenge_id: Optional[str] = None
+    enrollment_token: Optional[str] = None
+    masked_email: Optional[str] = None
+    expires_in: Optional[int] = None
+    expires_in_seconds: Optional[int] = None
+    resend_cooldown_seconds: Optional[int] = None
+    message: str
+
+
+class VerifyLoginOTPRequest(BaseModel):
+    challenge_id: str = Field(..., min_length=8, max_length=128)
+    otp: str = Field(..., min_length=6, max_length=12)
+
+
+class ResendLoginOTPRequest(BaseModel):
+    challenge_id: str = Field(..., min_length=8, max_length=128)
+
+
+class EnrollEmailStartRequest(BaseModel):
+    enrollment_token: str = Field(..., min_length=8, max_length=128)
+    email: str = Field(..., min_length=5, max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str) -> str:
+        return _validate_email_str(v)
 
 
 class AuthResponse(BaseModel):
@@ -46,6 +103,8 @@ class PatientProfileOut(BaseModel):
     date_of_birth: Optional[date] = None
     age: Optional[int] = None
     phone: str
+    email: Optional[str] = None
+    email_verified: bool = False
     blood_group: Optional[str] = None
     preferred_language: str = "en"
     next_follow_up_note: Optional[str] = None

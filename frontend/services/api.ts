@@ -2,6 +2,7 @@ import {
   DoctorBriefing,
   HealthStatus,
   Language,
+  LoginChallengeResponse,
   MedicalTest,
   Medicine,
   MemoryResponse,
@@ -24,6 +25,7 @@ export interface AuthSessionResponse {
 export interface RegisterPayload {
   name: string;
   phone: string;
+  email: string;
   password: string;
   date_of_birth?: string | null;
   blood_group?: string | null;
@@ -101,22 +103,60 @@ export async function fetchHealth(): Promise<HealthStatus> {
   return apiFetch<HealthStatus>("/health");
 }
 
-export async function registerPatient(payload: RegisterPayload): Promise<AuthSessionResponse> {
-  const res = await apiFetch<AuthSessionResponse>("/auth/register", {
+export async function registerPatient(payload: RegisterPayload): Promise<LoginChallengeResponse> {
+  return apiFetch<LoginChallengeResponse>("/auth/register", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export async function loginWithPassword(
+  identifier: string,
+  password: string
+): Promise<LoginChallengeResponse> {
+  return apiFetch<LoginChallengeResponse>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ identifier, password }),
+  });
+}
+
+export async function startEmailEnrollment(
+  enrollmentToken: string,
+  email: string
+): Promise<LoginChallengeResponse> {
+  return apiFetch<LoginChallengeResponse>("/auth/enroll-email/start", {
+    method: "POST",
+    body: JSON.stringify({ enrollment_token: enrollmentToken, email }),
+  });
+}
+
+export async function verifyLoginOtp(
+  challengeId: string,
+  otp: string
+): Promise<AuthSessionResponse> {
+  const res = await apiFetch<AuthSessionResponse>("/auth/verify-login-otp", {
+    method: "POST",
+    body: JSON.stringify({ challenge_id: challengeId, otp }),
   });
   saveToken(res.access_token);
   return res;
 }
 
-export async function loginWithPhone(phone: string, password: string): Promise<AuthSessionResponse> {
-  const res = await apiFetch<AuthSessionResponse>("/auth/login", {
+export async function resendLoginOtp(challengeId: string): Promise<LoginChallengeResponse> {
+  return apiFetch<LoginChallengeResponse>("/auth/resend-login-otp", {
     method: "POST",
-    body: JSON.stringify({ phone, password }),
+    body: JSON.stringify({ challenge_id: challengeId }),
   });
-  saveToken(res.access_token);
-  return res;
+}
+
+export async function logoutSession(): Promise<void> {
+  try {
+    await apiFetch("/auth/logout", { method: "POST" });
+  } catch {
+    // clear local token even if server session already expired
+  } finally {
+    clearToken();
+  }
 }
 
 export async function loginAsGuest(): Promise<AuthSessionResponse> {

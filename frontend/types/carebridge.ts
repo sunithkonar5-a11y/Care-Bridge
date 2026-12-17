@@ -35,6 +35,8 @@ export interface PatientProfile {
   date_of_birth?: string | null;
   age?: number | null;
   phone: string;
+  email?: string | null;
+  email_verified?: boolean;
   blood_group?: string | null;
   preferred_language: Language;
   next_follow_up_note?: string | null;
@@ -160,4 +162,15 @@ export interface MemoryResponse {
   provider: string;
   items: MemoryEntry[];
   total: number;
+}
+
+export interface LoginChallengeResponse {
+  status: "otp_required" | "email_enrollment_required";
+  challenge_id?: string | null;
+  enrollment_token?: string | null;
+  masked_email?: string | null;
+  expires_in?: number | null;
+  expires_in_seconds?: number | null;
+  resend_cooldown_seconds?: number | null;
+  message: string;
 }

@@ -24,6 +24,20 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = 10
     upload_dir: str = str(BASE_DIR / "uploads")
 
+    # Brevo Transactional Email API Settings (kept strictly in backend/.env)
+    brevo_api_key: str = ""
+    brevo_sender_email: str = ""
+    brevo_sender_name: str = "CareBridge"
+    brevo_api_url: str = "https://api.brevo.com/v3/smtp/email"
+
+    otp_hmac_secret: str = ""
+    otp_expiry_seconds: int = 300
+    otp_max_attempts: int = 5
+    otp_resend_cooldown_seconds: int = 60
+
+    rate_limit_window_seconds: int = 900
+    rate_limit_max_requests: int = 10
+
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
         env_file_encoding="utf-8",
@@ -49,6 +63,17 @@ class Settings(BaseSettings):
     def has_geniffy_key(self) -> bool:
         key = self.geniffy_api_key.strip()
         return bool(key and key != "your_geniffy_api_key")
+
+    def has_brevo_config(self) -> bool:
+        key = self.brevo_api_key.strip()
+        sender = self.brevo_sender_email.strip()
+        return bool(
+            key
+            and key != "your_brevo_api_key"
+            and sender
+            and "@" in sender
+            and sender != "your_verified_sender@example.com"
+        )
 
 
 @lru_cache()
