@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
+import logging
 from typing import Dict, List, Optional
 
-import httpx
+from geniffy import Geniffy, GeniffyError, NotFoundError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -19,7 +20,18 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def sync_patient_memory(db: Session, patient_id: int) -> None:
+logger = logging.getLogger(__name__)
+
+
+def _space_name(patient_id: int) -> str:
+    return f"patient_{patient_id}"
+
+
+def _client() -> Geniffy:
+    return Geniffy(get_settings().geniffy_api_key.strip(), timeout=15.0)
+
+
+def sync_patient_memory(db: Session, patient_id: int, push: bool = True) -> None:
     """
     Rebuild contextual memory entries for a patient from verified SQLite records
     and push to Geniffy when configured.
@@ -91,9 +103,8 @@ def sync_patient_memory(db: Session, patient_id: int) -> None:
 
     _LOCAL_MEMORY_STORE[patient_id] = entries
 
-    settings = get_settings()
-    if settings.has_geniffy_key():
-        _push_to_geniffy(settings.geniffy_api_key, settings.geniffy_api_url, patient_id, entries)
+    if push and get_settings().has_geniffy_key():
+        _push_to_geniffy(patient_id, entries)
 
 
 def retrieve_patient_memory(
@@ -110,7 +121,8 @@ def retrieve_patient_memory(
         return MemoryResponse(provider=provider, items=[], total=0)
 
     if patient_id not in _LOCAL_MEMORY_STORE:
-        sync_patient_memory(db, patient_id)
+        # Reading must not write to Geniffy; only verified saves do.
+        sync_patient_memory(db, patient_id, push=False)
 
     items = _LOCAL_MEMORY_STORE.get(patient_id, [])
     if query and query.strip():
@@ -127,6 +139,13 @@ def retrieve_patient_memory(
             filtered = items[:6]
         items = filtered
 
+    if settings.has_geniffy_key():
+        recalled = _briefing_from_geniffy(patient_id, query or "")
+        if recalled:
+            items = recalled + items
+        else:
+            provider = "carebridge-contextual-memory"
+
     return MemoryResponse(provider=provider, items=items, total=len(items))
 
 
@@ -140,7 +159,7 @@ def delete_patient_memory(db: Session, patient_id: int, wipe_records: bool = Fal
 
     settings = get_settings()
     if settings.has_geniffy_key():
-        _delete_from_geniffy(settings.geniffy_api_key, settings.geniffy_api_url, patient_id)
+        _delete_from_geniffy(patient_id)
 
     if wipe_records:
         db.query(Allergy).filter(Allergy.patient_id == patient_id).delete(synchronize_session=False)
@@ -152,30 +171,51 @@ def delete_patient_memory(db: Session, patient_id: int, wipe_records: bool = Fal
     return removed
 
 
-def _push_to_geniffy(
-    api_key: str, api_url: str, patient_id: int, entries: List[MemoryEntryOut]
-) -> None:
+def _push_to_geniffy(patient_id: int, entries: List[MemoryEntryOut]) -> None:
+    """Save the verified record as one source. Re-adding under the same external_id
+    updates it, so stopped medicines and removed entries are taken back."""
     try:
-        with httpx.Client(timeout=10.0) as client:
-            client.post(
-                f"{api_url.rstrip('/')}/memories/sync",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={
-                    "user_id": f"patient-{patient_id}",
-                    "memories": [e.model_dump() for e in entries],
-                },
-            )
-    except httpx.HTTPError:
-        # Keep SQLite and local cache operational even if remote Geniffy endpoint is unreachable
+        space = _client().space(_space_name(patient_id))
+        if not entries:
+            space.sources.delete(external_id="record")
+            return
+        text = "Verified medical record of this patient:\n" + "\n".join(
+            f"- [{e.recorded_at[:10]}] {e.category}: {e.summary} (source: {e.source})"
+            if e.category != "allergy"
+            else f"- allergy: {e.summary}"
+            for e in entries
+        )
+        space.memories.add(text, external_id="record", title="Patient record")
+    except NotFoundError:
         pass
+    except GeniffyError:
+        logger.exception("Geniffy save failed for patient %s", patient_id)
 
 
-def _delete_from_geniffy(api_key: str, api_url: str, patient_id: int) -> None:
+def _briefing_from_geniffy(patient_id: int, cue: str) -> List[MemoryEntryOut]:
     try:
-        with httpx.Client(timeout=10.0) as client:
-            client.delete(
-                f"{api_url.rstrip('/')}/memories/patient-{patient_id}",
-                headers={"Authorization": f"Bearer {api_key}"},
-            )
-    except httpx.HTTPError:
+        text = _client().space(_space_name(patient_id)).briefing(cue=cue, budget_chars=2000)
+    except GeniffyError:
+        logger.exception("Geniffy briefing failed for patient %s", patient_id)
+        return []
+    lines = [ln.strip(" -*") for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+    return [
+        MemoryEntryOut(
+            memory_id=f"geniffy-{i}",
+            category="geniffy",
+            summary=line,
+            source="Geniffy",
+            recorded_at=_now_iso(),
+        )
+        for i, line in enumerate(lines)
+    ]
+
+
+def _delete_from_geniffy(patient_id: int) -> None:
+    try:
+        _client().forget_space(_space_name(patient_id))
+    except NotFoundError:
         pass
+    except GeniffyError:
+        logger.exception("Geniffy delete failed for patient %s", patient_id)
+        raise
