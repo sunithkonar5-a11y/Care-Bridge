@@ -1,3 +1,4 @@
+import re
 from datetime import date, timedelta
 from typing import List
 
@@ -7,13 +8,110 @@ from app.models import Allergy, MedicalTest, Visit
 from app.schemas import SafetyAlertOut, SafetyCheckResponse
 
 
-# Common drug-class cross-sensitivity map for allergy clash review flags
+# Rule-based drug-class cross-sensitivity synonyms (including common regional/brand spellings)
 ALLERGY_CLASS_SYNONYMS = {
-    "penicillin": ["penicillin", "amoxicillin", "ampicillin", "augmentin", "amoxiclav", "piperacillin"],
-    "sulfa": ["sulfa", "sulfamethoxazole", "cotrimoxazole", "bactrim", "sulfasalazine"],
-    "nsaid": ["ibuprofen", "naproxen", "diclofenac", "aspirin", "ketorolac"],
-    "cephalosporin": ["cephalexin", "cefixime", "ceftriaxone", "cefuroxime"],
+    "penicillin": [
+        "penicillin",
+        "penicillin v",
+        "penicillin g",
+        "benzylpenicillin",
+        "phenoxymethylpenicillin",
+        "amoxicillin",
+        "amoxycillin",
+        "amoxiclav",
+        "amoxyclav",
+        "co amoxiclav",
+        "coamoxiclav",
+        "augmentin",
+        "ampicillin",
+        "piperacillin",
+        "tazobactam",
+        "cloxacillin",
+        "flucloxacillin",
+        "dicloxacillin",
+        "oxacillin",
+        "nafcillin",
+    ],
+    "sulfa": [
+        "sulfa",
+        "sulpha",
+        "sulfonamide",
+        "sulphonamide",
+        "sulfamethoxazole",
+        "sulphamethoxazole",
+        "cotrimoxazole",
+        "co trimoxazole",
+        "bactrim",
+        "septran",
+        "sulfasalazine",
+        "sulfadiazine",
+    ],
+    "nsaid": [
+        "nsaid",
+        "ibuprofen",
+        "naproxen",
+        "diclofenac",
+        "aceclofenac",
+        "aspirin",
+        "ketorolac",
+        "piroxicam",
+        "indomethacin",
+        "mefenamic",
+    ],
+    "cephalosporin": [
+        "cephalosporin",
+        "cephalexin",
+        "cefalexin",
+        "cefixime",
+        "ceftriaxone",
+        "cefuroxime",
+        "cefpodoxime",
+        "cefazolin",
+        "ceftazidime",
+    ],
 }
+
+GENERIC_ALLERGY_STOPWORDS = {
+    "allergy",
+    "allergic",
+    "drug",
+    "drugs",
+    "group",
+    "class",
+    "medicine",
+    "medicines",
+    "medication",
+    "medications",
+    "reaction",
+}
+
+
+def _normalize(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def _terms_for_allergy(allergy_name: str) -> List[str]:
+    norm = _normalize(allergy_name)
+    if not norm:
+        return []
+
+    terms = {norm}
+    for token in norm.split():
+        if len(token) >= 3 and token not in GENERIC_ALLERGY_STOPWORDS:
+            terms.add(token)
+
+    for class_key, synonyms in ALLERGY_CLASS_SYNONYMS.items():
+        if class_key in norm or any(syn in norm for syn in synonyms):
+            terms.update(synonyms)
+
+    return list(terms)
+
+
+def _matches_term(normalized_med: str, term: str) -> bool:
+    if not term:
+        return False
+    # Exact substring match for normalized multi-word or single drug terms
+    return term in normalized_med
 
 
 def run_safety_checks(
@@ -39,12 +137,11 @@ def run_safety_checks(
         med_clean = (med or "").strip()
         if not med_clean:
             continue
-        med_lower = med_clean.lower()
+        med_norm = _normalize(med_clean)
 
         for allergy in active_allergies:
-            allergy_lower = allergy.allergy_name.strip().lower()
-            related_terms = ALLERGY_CLASS_SYNONYMS.get(allergy_lower, [allergy_lower])
-            if allergy_lower in med_lower or any(term in med_lower for term in related_terms):
+            related_terms = _terms_for_allergy(allergy.allergy_name)
+            if any(_matches_term(med_norm, term) for term in related_terms):
                 alerts.append(
                     SafetyAlertOut(
                         alert_type="allergy_clash",
@@ -57,6 +154,7 @@ def run_safety_checks(
                         item=med_clean,
                     )
                 )
+                break
 
     cutoff = date.today() - timedelta(days=lookback_days)
     recent_tests = (

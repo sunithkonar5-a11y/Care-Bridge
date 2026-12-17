@@ -5,8 +5,21 @@ export type AppScreen =
   | "add-visit"
   | "visits"
   | "briefing"
+  | "memory"
   | "profile"
   | "settings";
+
+export interface HealthStatus {
+  status: string;
+  service: string;
+  version: string;
+  demo_mode: boolean;
+  integrations: {
+    paddleocr_live: boolean;
+    groq_live: boolean;
+    geniffy_live: boolean;
+  };
+}
 
 export interface Allergy {
   allergy_id: number;
@@ -25,6 +38,10 @@ export interface PatientProfile {
   blood_group?: string | null;
   preferred_language: Language;
   next_follow_up_note?: string | null;
+  consent_accepted?: boolean;
+  consented_at?: string | null;
+  consent_given: boolean;
+  consent_at: string | null;
   allergies: Allergy[];
   created_at: string;
 }

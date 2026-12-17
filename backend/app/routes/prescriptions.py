@@ -1,6 +1,6 @@
-import json
 import uuid
 from pathlib import Path
+from typing import List
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
@@ -23,7 +23,7 @@ from app.schemas import (
     PrescriptionVerifyRequest,
 )
 from app.services.groq_extractor import GroqExtractionError, extract_structured_prescription
-from app.services.memory import sync_patient_memory
+from app.services.memory import MemoryServiceError, remember_allergy, remember_visit
 from app.services.paddle_ocr import (
     OCRServiceError,
     extract_text_with_paddleocr,
@@ -171,6 +171,12 @@ def verify_prescription(
             detail="Patient confirmation is required before saving verified records.",
         )
 
+    if doc.verification_status == "verified" and doc.visit_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Prescription has already been verified and saved.",
+        )
+
     visit = Visit(
         patient_id=current_patient.patient_id,
         hospital_name=payload.hospital_name.strip(),
@@ -206,6 +212,7 @@ def verify_prescription(
             )
         )
 
+    created_allergies: List[Allergy] = []
     for allergy_name in payload.allergies:
         clean = allergy_name.strip()
         if not clean:
@@ -219,20 +226,29 @@ def verify_prescription(
             .first()
         )
         if not exists:
-            db.add(
-                Allergy(
-                    patient_id=current_patient.patient_id,
-                    allergy_name=clean,
-                    severity="High",
-                    status="active",
-                )
+            allergy = Allergy(
+                patient_id=current_patient.patient_id,
+                allergy_name=clean,
+                severity="High",
+                status="active",
             )
+            db.add(allergy)
+            created_allergies.append(allergy)
 
     doc.visit_id = visit.visit_id
     doc.verification_status = "verified"
     db.commit()
     db.refresh(doc)
+    db.refresh(visit)
+    for allergy in created_allergies:
+        db.refresh(allergy)
 
-    # Sync only confirmed verified information to Geniffy / contextual memory
-    sync_patient_memory(db, current_patient.patient_id)
+    # Save each confirmed visit once to Geniffy
+    try:
+        remember_visit(current_patient.patient_id, visit, payload.allergies)
+        for allergy in created_allergies:
+            remember_allergy(current_patient.patient_id, allergy)
+    except MemoryServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
     return _serialize_document(doc)

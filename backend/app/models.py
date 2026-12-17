@@ -22,8 +22,8 @@ class Patient(Base):
     blood_group = Column(String(16), nullable=True)
     preferred_language = Column(String(8), nullable=False, default="en")
     next_follow_up_note = Column(String(120), nullable=True)
-    consent_given = Column(Boolean, nullable=False, default=False)
-    consent_at = Column(DateTime(timezone=True), nullable=True)
+    consent_accepted = Column(Boolean, nullable=False, default=False)
+    consented_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     visits = relationship("Visit", back_populates="patient", cascade="all, delete-orphan")

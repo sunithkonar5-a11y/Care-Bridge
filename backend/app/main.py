@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.database import Base, SessionLocal, engine, ensure_schema
+from app.database import Base, SessionLocal, engine
 from app.routes import health, memory, patients, prescriptions, visits
 from app.seed import seed_demo_data
 
@@ -12,7 +12,6 @@ from app.seed import seed_demo_data
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    ensure_schema(engine)
     db = SessionLocal()
     try:
         seed_demo_data(db)
