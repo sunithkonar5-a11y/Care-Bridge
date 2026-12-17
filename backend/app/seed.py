@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from app.auth import hash_password
-from app.models import Allergy, MedicalTest, Medicine, Patient, Visit
+from app.models import Allergy, MedicalTest, Medicine, Patient, Visit, utcnow
 from app.services.memory import sync_patient_memory
 
 
@@ -29,6 +29,8 @@ def seed_demo_data(db: Session) -> None:
         blood_group="B+",
         preferred_language="en",
         next_follow_up_note="in 1 month",
+        consent_given=True,
+        consent_at=utcnow(),
     )
     db.add(patient)
     db.flush()

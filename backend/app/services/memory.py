@@ -1,12 +1,13 @@
 from datetime import datetime, timezone
 import logging
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from geniffy import Geniffy, GeniffyError, NotFoundError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Allergy, MedicalTest, Medicine, Patient, Visit
+from app.models import Allergy, MedicalTest, Medicine, Patient, PrescriptionDocument, Visit
 from app.schemas import MemoryEntryOut, MemoryResponse
 
 
@@ -34,13 +35,14 @@ def _client() -> Geniffy:
 def sync_patient_memory(db: Session, patient_id: int, push: bool = True) -> None:
     """
     Rebuild contextual memory entries for a patient from verified SQLite records
-    and push to Geniffy when configured.
+    and push to Geniffy when configured and patient consent is given.
     """
-    _DELETED_MEMORY_PATIENTS.discard(patient_id)
     patient = db.query(Patient).filter(Patient.patient_id == patient_id).first()
-    if not patient:
+    if not patient or not patient.consent_given:
         _LOCAL_MEMORY_STORE.pop(patient_id, None)
         return
+
+    _DELETED_MEMORY_PATIENTS.discard(patient_id)
 
     entries: List[MemoryEntryOut] = []
 
@@ -112,10 +114,16 @@ def retrieve_patient_memory(
 ) -> MemoryResponse:
     """
     Retrieve relevant contextual memory for a patient.
+    Never reads from Geniffy or returns memories unless patient consent is given.
     If the patient explicitly forgot/deleted memory, returns empty unless re-synced by a new verified save.
     """
     settings = get_settings()
     provider = "geniffy" if settings.has_geniffy_key() else "carebridge-contextual-memory"
+
+    patient = db.query(Patient).filter(Patient.patient_id == patient_id).first()
+    if not patient or not patient.consent_given:
+        _LOCAL_MEMORY_STORE.pop(patient_id, None)
+        return MemoryResponse(provider="carebridge-contextual-memory", items=[], total=0)
 
     if patient_id in _DELETED_MEMORY_PATIENTS:
         return MemoryResponse(provider=provider, items=[], total=0)
@@ -149,24 +157,53 @@ def retrieve_patient_memory(
     return MemoryResponse(provider=provider, items=items, total=len(items))
 
 
+def revoke_patient_memory(patient_id: int) -> None:
+    """Clear local memory cache and delete the patient's Geniffy space on consent revocation."""
+    _LOCAL_MEMORY_STORE.pop(patient_id, None)
+    _DELETED_MEMORY_PATIENTS.add(patient_id)
+    if get_settings().has_geniffy_key():
+        _delete_from_geniffy(patient_id)
+
+
 def delete_patient_memory(db: Session, patient_id: int, wipe_records: bool = False) -> int:
     """
     Delete contextual memory for a patient (and optionally wipe verified visits/allergies/docs for 'Forget Me').
     """
-    removed = len(_LOCAL_MEMORY_STORE.get(patient_id, []))
-    _LOCAL_MEMORY_STORE[patient_id] = []
+    removed = len(_LOCAL_MEMORY_STORE.pop(patient_id, []))
     _DELETED_MEMORY_PATIENTS.add(patient_id)
 
-    settings = get_settings()
-    if settings.has_geniffy_key():
-        _delete_from_geniffy(patient_id)
-
     if wipe_records:
-        db.query(Allergy).filter(Allergy.patient_id == patient_id).delete(synchronize_session=False)
+        docs = (
+            db.query(PrescriptionDocument)
+            .filter(PrescriptionDocument.patient_id == patient_id)
+            .all()
+        )
+        file_paths = [Path(doc.file_path) for doc in docs if doc.file_path]
+        db.query(PrescriptionDocument).filter(
+            PrescriptionDocument.patient_id == patient_id
+        ).delete(synchronize_session=False)
+        db.query(Allergy).filter(Allergy.patient_id == patient_id).delete(
+            synchronize_session=False
+        )
         visits = db.query(Visit).filter(Visit.patient_id == patient_id).all()
         for v in visits:
             db.delete(v)
         db.commit()
+
+        for fp in file_paths:
+            try:
+                fp.unlink(missing_ok=True)
+                if (
+                    fp.parent.exists()
+                    and fp.parent.name == f"patient_{patient_id}"
+                    and not any(fp.parent.iterdir())
+                ):
+                    fp.parent.rmdir()
+            except OSError:
+                logger.warning("Failed to delete uploaded prescription file %s", fp)
+
+    if get_settings().has_geniffy_key():
+        _delete_from_geniffy(patient_id)
 
     return removed
 

@@ -39,6 +39,8 @@ class PatientProfileOut(BaseModel):
     blood_group: Optional[str] = None
     preferred_language: str = "en"
     next_follow_up_note: Optional[str] = None
+    consent_given: bool = False
+    consent_at: Optional[datetime] = None
     allergies: List[AllergyOut] = []
     created_at: datetime
 
@@ -52,6 +54,7 @@ class PatientUpdateRequest(BaseModel):
     blood_group: Optional[str] = Field(default=None, max_length=16)
     preferred_language: Optional[Literal["en", "bn"]] = None
     next_follow_up_note: Optional[str] = Field(default=None, max_length=120)
+    consent_given: Optional[bool] = None
 
 
 # --- Medicines & Tests ---

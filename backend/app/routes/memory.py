@@ -1,6 +1,7 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from geniffy import GeniffyError
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_patient
@@ -30,7 +31,13 @@ def forget_memory(
     current_patient: Patient = Depends(get_current_patient),
     db: Session = Depends(get_db),
 ):
-    removed = delete_patient_memory(db, current_patient.patient_id, wipe_records=wipe_records)
+    try:
+        removed = delete_patient_memory(db, current_patient.patient_id, wipe_records=wipe_records)
+    except GeniffyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to delete Geniffy memory space: {exc}",
+        ) from exc
     return {
         "status": "deleted",
         "memories_removed": removed,
