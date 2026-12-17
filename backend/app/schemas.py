@@ -152,9 +152,81 @@ class MedicalTestOut(MedicalTestIn):
     model_config = ConfigDict(from_attributes=True)
 
 
+# --- Hospital Discovery ---
+
+class HospitalCityGroupOut(BaseModel):
+    state: str
+    cities: List[str]
+
+
+class HospitalCitiesResponse(BaseModel):
+    states: List[HospitalCityGroupOut]
+
+
+class HospitalItemOut(BaseModel):
+    hospital_id: str
+    hospital_name: str
+    state: str
+    city: str
+    locality: Optional[str] = None
+    hospital_type: Optional[Literal["government", "private", "specialist"]] = None
+    provider: str = "carebridge_demo_dataset"
+    provider_place_id: str
+    name: str
+    facility_type: Literal["hospital", "clinic"] = "hospital"
+    source_label: str = "CareBridge Demo Hospital Dataset"
+    attribution: str = (
+        "Demo selection list for hackathon demonstration — verify facility availability before visiting."
+    )
+
+
+class HospitalDiscoveryResponse(BaseModel):
+    mode: Literal["city", "search"]
+    provider: str
+    source_label: str
+    attribution: str
+    total: int
+    hospitals: List[HospitalItemOut]
+
+
+class HospitalSelectRequest(BaseModel):
+    provider: str = Field(..., min_length=2, max_length=64)
+    provider_place_id: str = Field(..., min_length=1, max_length=128)
+    name: str = Field(..., min_length=1, max_length=200)
+    facility_type: Literal["hospital", "clinic"] = "hospital"
+    address: Optional[str] = Field(default=None, max_length=500)
+    city: Optional[str] = Field(default=None, max_length=120)
+    state: Optional[str] = Field(default=None, max_length=120)
+    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
+    phone: Optional[str] = Field(default=None, max_length=80)
+    website: Optional[str] = Field(default=None, max_length=500)
+
+
+class HospitalOut(BaseModel):
+    id: int
+    provider: str
+    provider_place_id: str
+    name: str
+    facility_type: str = "hospital"
+    address: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    phone: Optional[str] = None
+    website: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 # --- Visits ---
 
 class VisitCreateRequest(BaseModel):
+    hospital_id: Optional[int] = Field(default=None, ge=1)
+    selected_hospital: Optional[HospitalSelectRequest] = None
     hospital_name: str = Field(..., min_length=1, max_length=160)
     doctor_name: Optional[str] = Field(default=None, max_length=120)
     visit_date: date
@@ -165,8 +237,18 @@ class VisitCreateRequest(BaseModel):
     tests: List[MedicalTestIn] = []
     allergies: List[str] = []
 
+    @field_validator("hospital_name")
+    @classmethod
+    def check_hospital_name(cls, v: str) -> str:
+        cleaned = " ".join(v.strip().split())
+        if not cleaned:
+            raise ValueError("Hospital name cannot be blank.")
+        return cleaned
+
 
 class VisitUpdateRequest(BaseModel):
+    hospital_id: Optional[int] = Field(default=None, ge=1)
+    selected_hospital: Optional[HospitalSelectRequest] = None
     hospital_name: Optional[str] = Field(default=None, min_length=1, max_length=160)
     doctor_name: Optional[str] = Field(default=None, max_length=120)
     visit_date: Optional[date] = None
@@ -180,7 +262,9 @@ class VisitUpdateRequest(BaseModel):
 class VisitOut(BaseModel):
     visit_id: int
     patient_id: int
+    hospital_id: Optional[int] = None
     hospital_name: str
+    hospital: Optional[HospitalOut] = None
     doctor_name: Optional[str] = None
     visit_date: date
     diagnosis: Optional[str] = None

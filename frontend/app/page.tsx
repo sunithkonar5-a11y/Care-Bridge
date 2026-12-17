@@ -7,6 +7,7 @@ import { AlertsMemoryPanel } from "@/components/AlertsMemoryPanel";
 import { AppShell } from "@/components/AppShell";
 import { DashboardView } from "@/components/DashboardView";
 import { DoctorBriefingView } from "@/components/DoctorBriefingView";
+import { HospitalDiscoveryView } from "@/components/HospitalDiscoveryView";
 import { LoginView } from "@/components/LoginView";
 import { MemoryView } from "@/components/MemoryView";
 import { PrescriptionVerifyModal } from "@/components/PrescriptionVerifyModal";
@@ -34,6 +35,7 @@ import {
   PatientProfile,
   PrescriptionDocument,
   SafetyAlert,
+  SelectedHospitalState,
   Visit,
 } from "@/types/carebridge";
 
@@ -51,6 +53,7 @@ export default function CareBridgeAppPage() {
   const [safetyAlerts, setSafetyAlerts] = useState<SafetyAlert[]>([]);
 
   const [pendingDoc, setPendingDoc] = useState<PrescriptionDocument | null>(null);
+  const [selectedHospital, setSelectedHospital] = useState<SelectedHospitalState | null>(null);
   const [alertsDrawerOpen, setAlertsDrawerOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -178,6 +181,7 @@ export default function CareBridgeAppPage() {
       setVisits([]);
       setMemoryItems([]);
       setSafetyAlerts([]);
+      setSelectedHospital(null);
       setScreen("dashboard");
       showToast("Account and all medical records permanently forgotten.");
     } catch (err) {
@@ -192,6 +196,7 @@ export default function CareBridgeAppPage() {
     setVisits([]);
     setMemoryItems([]);
     setSafetyAlerts([]);
+    setSelectedHospital(null);
     setScreen("dashboard");
   };
 
@@ -266,11 +271,25 @@ export default function CareBridgeAppPage() {
             />
           )}
 
+          {screen === "hospitals" && (
+            <HospitalDiscoveryView
+              lang={lang}
+              selectedHospital={selectedHospital}
+              onSelectHospital={setSelectedHospital}
+              onUseForVisit={() => setScreen("add-visit")}
+              onBack={() => setScreen("dashboard")}
+            />
+          )}
+
           {screen === "add-visit" && (
             <AddVisitView
               lang={lang}
+              selectedHospital={selectedHospital}
+              onClearSelectedHospital={() => setSelectedHospital(null)}
+              onOpenHospitalDiscovery={() => setScreen("hospitals")}
               onBack={() => setScreen("dashboard")}
               onVisitSaved={async () => {
+                setSelectedHospital(null);
                 await loadWorkspaceData();
                 setScreen("visits");
                 showToast("Visit saved and synced to CareBridge memory.");

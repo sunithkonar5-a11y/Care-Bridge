@@ -2,6 +2,7 @@ export type Language = "en" | "bn";
 
 export type AppScreen =
   | "dashboard"
+  | "hospitals"
   | "add-visit"
   | "visits"
   | "briefing"
@@ -65,10 +66,68 @@ export interface MedicalTest {
   status: "ordered" | "completed" | "cancelled";
 }
 
+export interface HospitalCatalogRecord {
+  id: number;
+  provider: string;
+  provider_place_id: string;
+  name: string;
+  facility_type: string;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  phone?: string | null;
+  website?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type HospitalCategory = "government" | "private" | "specialist";
+
+export interface DiscoveredHospital {
+  hospital_id: string;
+  hospital_name: string;
+  state: string;
+  city: string;
+  locality?: string | null;
+  hospital_type?: HospitalCategory | null;
+  provider: string;
+  provider_place_id: string;
+  name: string;
+  facility_type: "hospital" | "clinic";
+  source_label: string;
+  attribution: string;
+}
+
+export interface SelectedHospitalState extends DiscoveredHospital {
+  catalog_id?: number | null;
+}
+
+export interface HospitalCityGroup {
+  state: string;
+  cities: string[];
+}
+
+export interface HospitalCitiesResponse {
+  states: HospitalCityGroup[];
+}
+
+export interface HospitalDiscoveryResponse {
+  mode: "city" | "search";
+  provider: string;
+  source_label: string;
+  attribution: string;
+  total: number;
+  hospitals: DiscoveredHospital[];
+}
+
 export interface Visit {
   visit_id: number;
   patient_id: number;
+  hospital_id?: number | null;
   hospital_name: string;
+  hospital?: HospitalCatalogRecord | null;
   doctor_name?: string | null;
   visit_date: string;
   diagnosis?: string | null;

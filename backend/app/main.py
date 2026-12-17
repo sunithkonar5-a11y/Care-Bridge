@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import SessionLocal, engine, migrate_database
-from app.routes import health, memory, patients, prescriptions, visits
+from app.routes import health, hospitals, memory, patients, prescriptions, visits
 from app.seed import seed_demo_data
 
 
@@ -42,6 +42,7 @@ def create_app() -> FastAPI:
     app.include_router(prescriptions.router)
     app.include_router(visits.router)
     app.include_router(memory.router)
+    app.include_router(hospitals.router)
 
     return app
 

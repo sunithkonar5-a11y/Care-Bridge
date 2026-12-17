@@ -1,6 +1,17 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -87,11 +98,36 @@ class EmailEnrollmentSession(Base):
     patient = relationship("Patient", back_populates="enrollment_sessions")
 
 
+class Hospital(Base):
+    __tablename__ = "hospitals"
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_place_id", name="uq_hospitals_provider_place_id"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    provider = Column(String(64), nullable=False, index=True)
+    provider_place_id = Column(String(128), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    facility_type = Column(String(32), nullable=False, default="hospital")
+    address = Column(String(500), nullable=True)
+    city = Column(String(120), nullable=True)
+    state = Column(String(120), nullable=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+    phone = Column(String(80), nullable=True)
+    website = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    visits = relationship("Visit", back_populates="hospital")
+
+
 class Visit(Base):
     __tablename__ = "visits"
 
     visit_id = Column(Integer, primary_key=True, index=True)
     patient_id = Column(Integer, ForeignKey("patients.patient_id", ondelete="CASCADE"), nullable=False, index=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="SET NULL"), nullable=True, index=True)
     hospital_name = Column(String(160), nullable=False)
     doctor_name = Column(String(120), nullable=True)
     visit_date = Column(Date, nullable=False, default=date.today)
@@ -101,6 +137,7 @@ class Visit(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     patient = relationship("Patient", back_populates="visits")
+    hospital = relationship("Hospital", back_populates="visits")
     medicines = relationship("Medicine", back_populates="visit", cascade="all, delete-orphan")
     tests = relationship("MedicalTest", back_populates="visit", cascade="all, delete-orphan")
     documents = relationship("PrescriptionDocument", back_populates="visit")

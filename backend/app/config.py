@@ -38,6 +38,17 @@ class Settings(BaseSettings):
     rate_limit_window_seconds: int = 900
     rate_limit_max_requests: int = 10
 
+    # Hospital Discovery Provider Settings (kept strictly on backend)
+    hospital_provider: str = "overpass"
+    overpass_api_url: str = "https://overpass-api.de/api/interpreter"
+    nominatim_api_url: str = "https://nominatim.openstreetmap.org/search"
+    nominatim_min_interval_seconds: float = 1.05
+    hospital_provider_timeout_seconds: float = 25.0
+    hospital_cache_ttl_seconds: int = 600
+    hospital_provider_api_key: str = ""
+    hospital_rate_limit_max_requests: int = 30
+    hospital_rate_limit_window_seconds: int = 60
+
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
         env_file_encoding="utf-8",
