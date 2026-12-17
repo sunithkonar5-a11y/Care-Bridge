@@ -2,14 +2,16 @@ import shutil
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.auth import (
     compute_age,
     create_session_token,
+    extract_bearer_token,
     get_current_patient,
     hash_password,
+    revoke_session_token,
     verify_password,
 )
 from app.config import get_settings
@@ -17,6 +19,8 @@ from app.database import get_db
 from app.models import (
     Allergy,
     AuthSession,
+    EmailEnrollmentSession,
+    LoginOTP,
     Patient,
     PrescriptionDocument,
     Visit,
@@ -26,11 +30,16 @@ from app.schemas import (
     AllergyIn,
     AllergyOut,
     AuthResponse,
+    EnrollEmailStartRequest,
+    LoginChallengeResponse,
     LoginRequest,
     PatientProfileOut,
     PatientUpdateRequest,
     RegisterRequest,
+    ResendLoginOTPRequest,
+    VerifyLoginOTPRequest,
 )
+from app.services.email_service import EmailDeliveryError
 from app.services.memory import (
     MemoryServiceError,
     delete_allergy_memory,
@@ -38,6 +47,16 @@ from app.services.memory import (
     remember_allergy,
     update_allergy_memory,
 )
+from app.services.otp_service import (
+    OTPResendCooldownError,
+    OTPVerificationError,
+    consume_enrollment_session,
+    create_and_send_otp,
+    create_enrollment_session,
+    resend_otp_challenge,
+    verify_otp_challenge,
+)
+from app.services.rate_limit import client_ip, enforce_rate_limit
 
 router = APIRouter(tags=["patients"])
 
@@ -50,6 +69,8 @@ def _serialize_patient(patient: Patient) -> PatientProfileOut:
         date_of_birth=patient.date_of_birth,
         age=compute_age(patient.date_of_birth),
         phone=patient.phone,
+        email=patient.email,
+        email_verified=bool(patient.email_verified),
         blood_group=patient.blood_group,
         preferred_language=patient.preferred_language,
         next_follow_up_note=patient.next_follow_up_note,
@@ -64,7 +85,8 @@ def forget_patient_completely(db: Session, patient: Patient) -> None:
     """
     Execute full "Forget Me":
     delete Geniffy space, uploaded files, prescription documents, allergies,
-    visits (and medicines/tests), auth sessions, and the patient record itself.
+    visits (and medicines/tests), OTP challenges, enrollment sessions,
+    auth sessions, and the patient record itself.
     """
     patient_id = patient.patient_id
     forget(patient_id)
@@ -90,6 +112,12 @@ def forget_patient_completely(db: Session, patient: Patient) -> None:
     for visit in visits:
         db.delete(visit)
 
+    db.query(LoginOTP).filter(LoginOTP.patient_id == patient_id).delete(
+        synchronize_session=False
+    )
+    db.query(EmailEnrollmentSession).filter(
+        EmailEnrollmentSession.patient_id == patient_id
+    ).delete(synchronize_session=False)
     db.query(AuthSession).filter(AuthSession.patient_id == patient_id).delete(
         synchronize_session=False
     )
@@ -97,8 +125,36 @@ def forget_patient_completely(db: Session, patient: Patient) -> None:
     db.commit()
 
 
-@router.post("/auth/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-def register_patient(payload: RegisterRequest, db: Session = Depends(get_db)):
+def _find_patient_by_identifier(db: Session, identifier: str) -> Patient | None:
+    raw = identifier.strip()
+    lower = raw.lower()
+    if "@" in raw:
+        return db.query(Patient).filter(Patient.email == lower).first()
+    no_prefix = raw.replace("+88", "")
+    return (
+        db.query(Patient)
+        .filter((Patient.phone == raw) | (Patient.phone == no_prefix))
+        .first()
+    )
+
+
+@router.post(
+    "/auth/register",
+    response_model=LoginChallengeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_patient(
+    payload: RegisterRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    enforce_rate_limit(
+        f"register:ip:{client_ip(request)}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+
     if not payload.consent_accepted:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -106,15 +162,21 @@ def register_patient(payload: RegisterRequest, db: Session = Depends(get_db)):
         )
 
     normalized_phone = payload.phone.strip().replace("+88", "")
+    normalized_email = payload.email.strip().lower()
+
     existing = (
         db.query(Patient)
-        .filter((Patient.phone == payload.phone.strip()) | (Patient.phone == normalized_phone))
+        .filter(
+            (Patient.phone == payload.phone.strip())
+            | (Patient.phone == normalized_phone)
+            | (Patient.email == normalized_email)
+        )
         .first()
     )
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this phone number already exists.",
+            detail="An account with this phone number or email already exists.",
         )
 
     patient_code = f"CB-{uuid.uuid4().hex[:6].upper()}"
@@ -123,6 +185,8 @@ def register_patient(payload: RegisterRequest, db: Session = Depends(get_db)):
         name=payload.name.strip(),
         date_of_birth=payload.date_of_birth,
         phone=normalized_phone,
+        email=normalized_email,
+        email_verified=False,
         password_hash=hash_password(payload.password),
         blood_group=payload.blood_group.strip() if payload.blood_group else None,
         preferred_language=payload.preferred_language,
@@ -133,25 +197,286 @@ def register_patient(payload: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(patient)
 
-    token = create_session_token(db, patient.patient_id, is_guest=False)
-    return AuthResponse(access_token=token, is_guest=False, patient=_serialize_patient(patient))
+    try:
+        otp_row, masked = create_and_send_otp(
+            db, patient, normalized_email, purpose="email_enrollment"
+        )
+    except EmailDeliveryError as exc:
+        # Remove newly created unverified registration if initial OTP email failed
+        db.delete(patient)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
 
-
-@router.post("/auth/login", response_model=AuthResponse)
-def login_patient(payload: LoginRequest, db: Session = Depends(get_db)):
-    normalized_phone = payload.phone.strip().replace("+88", "")
-    patient = (
-        db.query(Patient)
-        .filter((Patient.phone == payload.phone.strip()) | (Patient.phone == normalized_phone))
-        .first()
+    return LoginChallengeResponse(
+        status="otp_required",
+        challenge_id=otp_row.challenge_id,
+        masked_email=masked,
+        expires_in=settings.otp_expiry_seconds,
+        expires_in_seconds=settings.otp_expiry_seconds,
+        resend_cooldown_seconds=settings.otp_resend_cooldown_seconds,
+        message="A 6-digit verification code has been sent to your registered email.",
     )
+
+
+@router.post("/auth/login", response_model=LoginChallengeResponse)
+def login_patient(
+    payload: LoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    ip = client_ip(request)
+    ident = (payload.identifier or "").strip().lower()
+
+    enforce_rate_limit(
+        f"login:ip:{ip}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+    enforce_rate_limit(
+        f"login:id:{ident}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+
+    patient = _find_patient_by_identifier(db, payload.identifier or "")
     if not patient or not verify_password(payload.password, patient.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid phone number or password.",
+            detail="Invalid credentials.",
         )
+
+    enforce_rate_limit(
+        f"otp_send:patient:{patient.patient_id}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+
+    # Existing patients without a verified email must complete safe email enrollment
+    if not patient.email or not patient.email_verified:
+        enrollment_token = create_enrollment_session(db, patient.patient_id)
+        return LoginChallengeResponse(
+            status="email_enrollment_required",
+            enrollment_token=enrollment_token,
+            message="Please enroll and verify your email address to complete two-step sign-in.",
+        )
+
+    enforce_rate_limit(
+        f"otp_send:email:{patient.email.strip().lower()}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+
+    try:
+        otp_row, masked = create_and_send_otp(
+            db, patient, patient.email, purpose="login"
+        )
+    except EmailDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    return LoginChallengeResponse(
+        status="otp_required",
+        challenge_id=otp_row.challenge_id,
+        masked_email=masked,
+        expires_in=settings.otp_expiry_seconds,
+        expires_in_seconds=settings.otp_expiry_seconds,
+        resend_cooldown_seconds=settings.otp_resend_cooldown_seconds,
+        message="A 6-digit verification code has been sent to your registered email.",
+    )
+
+
+@router.post("/auth/enroll-email/start", response_model=LoginChallengeResponse)
+def start_email_enrollment(
+    payload: EnrollEmailStartRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    normalized_email = payload.email.strip().lower()
+    enforce_rate_limit(
+        f"enroll:ip:{client_ip(request)}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+    enforce_rate_limit(
+        f"otp_send:email:{normalized_email}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+
+    try:
+        patient = consume_enrollment_session(db, payload.enrollment_token)
+    except OTPVerificationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    enforce_rate_limit(
+        f"otp_send:patient:{patient.patient_id}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+
+    owner = (
+        db.query(Patient)
+        .filter(Patient.email == normalized_email, Patient.patient_id != patient.patient_id)
+        .first()
+    )
+    if owner:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Unable to use this email address. Please try another email.",
+        )
+
+    try:
+        otp_row, masked = create_and_send_otp(
+            db, patient, normalized_email, purpose="email_enrollment"
+        )
+    except EmailDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    return LoginChallengeResponse(
+        status="otp_required",
+        challenge_id=otp_row.challenge_id,
+        masked_email=masked,
+        expires_in=settings.otp_expiry_seconds,
+        expires_in_seconds=settings.otp_expiry_seconds,
+        resend_cooldown_seconds=settings.otp_resend_cooldown_seconds,
+        message="A 6-digit verification code has been sent to verify your email.",
+    )
+
+
+@router.post("/auth/verify-login-otp", response_model=AuthResponse)
+def verify_login_otp(
+    payload: VerifyLoginOTPRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    ip = client_ip(request)
+    ch_id = payload.challenge_id.strip()
+    enforce_rate_limit(
+        f"verify_otp:ip:{ip}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+    enforce_rate_limit(
+        f"verify_otp:ch:{ch_id}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+
+    existing_ch = db.query(LoginOTP).filter(LoginOTP.challenge_id == ch_id).first()
+    if existing_ch:
+        enforce_rate_limit(
+            f"verify_otp:patient:{existing_ch.patient_id}",
+            max_requests=settings.rate_limit_max_requests,
+            window_seconds=settings.rate_limit_window_seconds,
+        )
+        enforce_rate_limit(
+            f"verify_otp:email:{existing_ch.target_email}",
+            max_requests=settings.rate_limit_max_requests,
+            window_seconds=settings.rate_limit_window_seconds,
+        )
+
+    try:
+        otp_row = verify_otp_challenge(db, ch_id, payload.otp)
+    except OTPVerificationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    patient = db.query(Patient).filter(Patient.patient_id == otp_row.patient_id).first()
+    if not patient:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired verification code.",
+        )
+
+    if otp_row.purpose == "email_enrollment":
+        patient.email = otp_row.target_email
+        patient.email_verified = True
+        db.commit()
+        db.refresh(patient)
+
     token = create_session_token(db, patient.patient_id, is_guest=False)
     return AuthResponse(access_token=token, is_guest=False, patient=_serialize_patient(patient))
+
+
+@router.post("/auth/resend-login-otp", response_model=LoginChallengeResponse)
+def resend_login_otp(
+    payload: ResendLoginOTPRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    ip = client_ip(request)
+    ch_id = payload.challenge_id.strip()
+    enforce_rate_limit(
+        f"resend_otp:ip:{ip}",
+        max_requests=settings.rate_limit_max_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+    enforce_rate_limit(
+        f"resend_otp:ch:{ch_id}",
+        max_requests=5,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+
+    existing_ch = db.query(LoginOTP).filter(LoginOTP.challenge_id == ch_id).first()
+    if existing_ch:
+        enforce_rate_limit(
+            f"resend_otp:patient:{existing_ch.patient_id}",
+            max_requests=5,
+            window_seconds=settings.rate_limit_window_seconds,
+        )
+        enforce_rate_limit(
+            f"resend_otp:email:{existing_ch.target_email}",
+            max_requests=5,
+            window_seconds=settings.rate_limit_window_seconds,
+        )
+
+    try:
+        otp_row, masked = resend_otp_challenge(db, ch_id)
+    except OTPResendCooldownError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from exc
+    except OTPVerificationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except EmailDeliveryError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    return LoginChallengeResponse(
+        status="otp_required",
+        challenge_id=otp_row.challenge_id,
+        masked_email=masked,
+        expires_in=settings.otp_expiry_seconds,
+        expires_in_seconds=settings.otp_expiry_seconds,
+        resend_cooldown_seconds=settings.otp_resend_cooldown_seconds,
+        message="A new 6-digit verification code has been sent to your email.",
+    )
+
+
+@router.post("/auth/logout")
+def logout_patient(
+    authorization: str | None = Header(default=None),
+    x_patient_token: str | None = Header(default=None),
+    current_patient: Patient = Depends(get_current_patient),
+    db: Session = Depends(get_db),
+):
+    del current_patient
+    token = extract_bearer_token(authorization, x_patient_token)
+    if token:
+        revoke_session_token(db, token)
+    return {"status": "logged_out"}
 
 
 @router.post("/auth/guest", response_model=AuthResponse)

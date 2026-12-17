@@ -14,6 +14,7 @@ frontend/.env.local
 
 # Database & Local Uploads
 *.db
+*.db.bak*
 *.sqlite
 *.sqlite3
 backend/uploads/

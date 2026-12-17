@@ -18,6 +18,8 @@ class Patient(Base):
     name = Column(String(120), nullable=False)
     date_of_birth = Column(Date, nullable=True)
     phone = Column(String(32), unique=True, index=True, nullable=False)
+    email = Column(String(255), unique=True, index=True, nullable=True)
+    email_verified = Column(Boolean, nullable=False, default=False)
     password_hash = Column(String(128), nullable=False)
     blood_group = Column(String(16), nullable=True)
     preferred_language = Column(String(8), nullable=False, default="en")
@@ -32,6 +34,10 @@ class Patient(Base):
         "PrescriptionDocument", back_populates="patient", cascade="all, delete-orphan"
     )
     sessions = relationship("AuthSession", back_populates="patient", cascade="all, delete-orphan")
+    otp_challenges = relationship("LoginOTP", back_populates="patient", cascade="all, delete-orphan")
+    enrollment_sessions = relationship(
+        "EmailEnrollmentSession", back_populates="patient", cascade="all, delete-orphan"
+    )
 
 
 class AuthSession(Base):
@@ -43,6 +49,42 @@ class AuthSession(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     patient = relationship("Patient", back_populates="sessions")
+
+
+class LoginOTP(Base):
+    __tablename__ = "login_otps"
+
+    otp_id = Column(Integer, primary_key=True, index=True)
+    challenge_id = Column(String(64), unique=True, index=True, nullable=False)
+    patient_id = Column(
+        Integer, ForeignKey("patients.patient_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    purpose = Column(String(32), nullable=False, default="login")
+    target_email = Column(String(255), nullable=False)
+    otp_hash = Column(String(128), nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    max_attempts = Column(Integer, nullable=False, default=5)
+    resend_count = Column(Integer, nullable=False, default=0)
+    last_sent_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    consumed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    patient = relationship("Patient", back_populates="otp_challenges")
+
+
+class EmailEnrollmentSession(Base):
+    __tablename__ = "email_enrollment_sessions"
+
+    token = Column(String(64), primary_key=True, index=True)
+    patient_id = Column(
+        Integer, ForeignKey("patients.patient_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    consumed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    patient = relationship("Patient", back_populates="enrollment_sessions")
 
 
 class Visit(Base):

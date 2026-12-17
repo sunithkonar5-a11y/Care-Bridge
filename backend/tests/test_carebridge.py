@@ -1,6 +1,9 @@
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
-import json
+import json as _json
 from pathlib import Path
+import re
+import sqlite3
 import sys
 from types import SimpleNamespace
 
@@ -15,9 +18,11 @@ if str(BACKEND_ROOT) not in sys.path:
 
 from app.config import get_settings
 from app.main import create_app
+import app.services.email_service as email_mod
 import app.services.groq_extractor as groq_mod
 import app.services.memory as memory_mod
 import app.services.paddle_ocr as paddle_ocr_mod
+import app.services.rate_limit as rate_limit_mod
 import app.services.summary as summary_mod
 
 
@@ -37,7 +42,73 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("PADDLEOCR_ACCESS_TOKEN", "test-paddle-token")
     monkeypatch.setenv("GROQ_API_KEY", "test-groq-key")
     monkeypatch.setenv("DEMO_MODE", "true")
+    monkeypatch.setenv("BREVO_API_KEY", "test-brevo-api-key-secret")
+    monkeypatch.setenv("BREVO_SENDER_EMAIL", "no-reply@carebridge-test.org")
+    monkeypatch.setenv("BREVO_SENDER_NAME", "CareBridge")
+    monkeypatch.setenv("OTP_HMAC_SECRET", "test-hmac-secret-key-123456")
+    monkeypatch.setenv("OTP_RESEND_COOLDOWN_SECONDS", "60")
+    monkeypatch.setenv("OTP_EXPIRY_SECONDS", "300")
+    monkeypatch.setenv("OTP_MAX_ATTEMPTS", "5")
+    monkeypatch.setenv("RATE_LIMIT_MAX_REQUESTS", "10")
     get_settings.cache_clear()
+    rate_limit_mod.reset_rate_limits()
+
+    sent_emails = []
+    brevo_state = {"mode": "ok"}
+
+    class FakeBrevoResponse:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeBrevoHttpxClient:
+        def __init__(self, *args, **kwargs):
+            del args, kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, json=None, headers=None):
+            mode = brevo_state["mode"]
+            if mode == "timeout":
+                raise httpx.TimeoutException("Timed out")
+            if mode == "network_error":
+                raise httpx.RequestError("DNS failure")
+            if mode == "invalid_key":
+                return FakeBrevoResponse(401, {"code": "unauthorized", "message": "Key not found"})
+            if mode == "unverified_sender":
+                return FakeBrevoResponse(
+                    400,
+                    {"code": "invalid_parameter", "message": "Sender is not valid or not authorized"},
+                )
+            if mode == "rate_limit":
+                return FakeBrevoResponse(429, {"code": "too_many_requests", "message": "Rate limit"})
+
+            body = json or {}
+            text_content = body.get("textContent") or ""
+            html_content = body.get("htmlContent") or ""
+            match = re.search(r"\b(\d{6})\b", text_content)
+            sent_emails.append(
+                {
+                    "url": url,
+                    "api_key": (headers or {}).get("api-key"),
+                    "sender": body.get("sender"),
+                    "to": (body.get("to") or [{}])[0].get("email"),
+                    "subject": body.get("subject"),
+                    "text": text_content,
+                    "html": html_content,
+                    "otp": match.group(1) if match else None,
+                }
+            )
+            return FakeBrevoResponse(201, {"messageId": f"<msg-{len(sent_emails)}@brevo.test>"})
+
+    monkeypatch.setattr(email_mod.httpx, "Client", FakeBrevoHttpxClient)
 
     spaces_store = {}
     geniffy_calls = {"add": [], "briefing": [], "correct": [], "forget_space": []}
@@ -135,7 +206,35 @@ def client(tmp_path, monkeypatch):
         c.geniffy_calls = geniffy_calls
         c.db_session_factory = database_mod.SessionLocal
         c.upload_dir = upload_dir
+        c.sent_emails = sent_emails
+        c.brevo_state = brevo_state
         yield c
+
+
+def _register_and_verify(client: TestClient, *, name: str, phone: str, email: str, password: str) -> dict:
+    reg = client.post(
+        "/auth/register",
+        json={
+            "name": name,
+            "phone": phone,
+            "email": email,
+            "password": password,
+            "consent_accepted": True,
+        },
+    )
+    assert reg.status_code == 201
+    ch = reg.json()
+    assert ch["status"] == "otp_required"
+    assert "access_token" not in ch
+    otp = client.sent_emails[-1]["otp"]
+    assert otp is not None and len(otp) == 6
+
+    ver = client.post(
+        "/auth/verify-login-otp",
+        json={"challenge_id": ch["challenge_id"], "otp": otp},
+    )
+    assert ver.status_code == 200
+    return ver.json()
 
 
 def _install_fake_ocr_and_groq(monkeypatch, ocr_lines, groq_payload, summary_text=None, fail_summary_groq=False):
@@ -180,18 +279,15 @@ def _install_fake_ocr_and_groq(monkeypatch, ocr_lines, groq_payload, summary_tex
                     summary_text
                     or "Allergies: penicillin drugs. Patient visited SSKM Hospital for Viral fever; prescribed Paracetamol 500 mg; ordered Blood test."
                 )
-            return FakeHttpResponse(json_lib_dumps(groq_payload))
-
-    import json as _json
-    json_lib_dumps = _json.dumps
+            return FakeHttpResponse(_json.dumps(groq_payload))
 
     monkeypatch.setattr(paddle_ocr_mod, "PaddleOCRClient", FakePaddleOCRClient)
     monkeypatch.setattr(groq_mod.httpx, "Client", FakeGroqHttpxClient)
     monkeypatch.setattr(summary_mod.httpx, "Client", FakeGroqHttpxClient)
 
 
-def test_health_auth_consent_bcrypt_and_demo_mode_gate(client: TestClient, monkeypatch):
-    from app.models import Patient
+def test_two_step_login_otp_lifecycle_rate_limits_and_logout(client: TestClient, monkeypatch):
+    from app.models import AuthSession, LoginOTP, Patient
 
     res = client.get("/health")
     assert res.status_code == 200
@@ -207,37 +303,215 @@ def test_health_auth_consent_bcrypt_and_demo_mode_gate(client: TestClient, monke
         json={
             "name": "Test Patient",
             "phone": "01800000001",
+            "email": "asha.patient@example.com",
             "password": "mysecretpassword",
             "consent_accepted": False,
         },
     )
     assert no_consent.status_code == 400
 
-    reg = client.post(
-        "/auth/register",
-        json={
-            "name": "Test Patient",
-            "phone": "01800000001",
-            "password": "mysecretpassword",
-            "consent_accepted": True,
-        },
+    # Register & verify initial email OTP
+    auth_data = _register_and_verify(
+        client,
+        name="Asha Patient",
+        phone="01800000001",
+        email="asha.patient@example.com",
+        password="mysecretpassword",
     )
-    assert reg.status_code == 201
-    assert reg.json()["patient"]["consent_accepted"] is True
+    assert auth_data["patient"]["consent_accepted"] is True
+    assert auth_data["patient"]["email_verified"] is True
 
-    # Password is stored hashed with bcrypt, not plaintext or SHA-256
+    # Password stored as bcrypt hash
     with client.db_session_factory() as db:
         stored = db.query(Patient).filter(Patient.phone == "01800000001").first()
         assert stored is not None
         assert stored.password_hash.startswith("$2")
+        # Clear initial session for clean session-count assertions
+        db.query(AuthSession).delete()
+        db.commit()
 
+    # Wrong password & unknown user both return generic 401 error (no enumeration)
+    wrong_pw = client.post(
+        "/auth/login",
+        json={"identifier": "asha.patient@example.com", "password": "wrongpassword"},
+    )
+    unknown_user = client.post(
+        "/auth/login",
+        json={"identifier": "nobody@example.com", "password": "wrongpassword"},
+    )
+    assert wrong_pw.status_code == 401
+    assert unknown_user.status_code == 401
+    assert wrong_pw.json()["detail"] == unknown_user.json()["detail"] == "Invalid credentials."
+
+    # Correct password with phone or email issues OTP challenge WITHOUT creating AuthSession
+    login_res = client.post(
+        "/auth/login",
+        json={"identifier": "01800000001", "password": "mysecretpassword"},
+    )
+    assert login_res.status_code == 200
+    ch = login_res.json()
+    assert ch["status"] == "otp_required"
+    assert ch["challenge_id"]
+    assert ch["expires_in"] == 300
+    assert "access_token" not in ch
+    assert client.sent_emails[-1]["url"] == "https://api.brevo.com/v3/smtp/email"
+    assert client.sent_emails[-1]["api_key"] == "test-brevo-api-key-secret"
+    assert client.sent_emails[-1]["to"] == "asha.patient@example.com"
+    assert client.sent_emails[-1]["sender"]["email"] == "no-reply@carebridge-test.org"
+    otp_1 = client.sent_emails[-1]["otp"]
+
+    with client.db_session_factory() as db:
+        assert db.query(AuthSession).count() == 0
+
+    # Incorrect OTP fails and creates no session
+    bad_otp = client.post(
+        "/auth/verify-login-otp",
+        json={"challenge_id": ch["challenge_id"], "otp": "000000" if otp_1 != "000000" else "999999"},
+    )
+    assert bad_otp.status_code == 400
+    with client.db_session_factory() as db:
+        assert db.query(AuthSession).count() == 0
+
+    # Resend cooldown blocks immediate resend with 429
+    too_soon = client.post(
+        "/auth/resend-login-otp",
+        json={"challenge_id": ch["challenge_id"]},
+    )
+    assert too_soon.status_code == 429
+    assert "Retry-After" in too_soon.headers
+
+    # Advance last_sent_at past cooldown -> resend succeeds and invalidates old OTP
+    with client.db_session_factory() as db:
+        row = db.query(LoginOTP).filter(LoginOTP.challenge_id == ch["challenge_id"]).first()
+        row.last_sent_at = datetime.now(timezone.utc) - timedelta(seconds=65)
+        db.commit()
+
+    resent = client.post(
+        "/auth/resend-login-otp",
+        json={"challenge_id": ch["challenge_id"]},
+    )
+    assert resent.status_code == 200
+    otp_2 = client.sent_emails[-1]["otp"]
+
+    if otp_1 != otp_2:
+        assert (
+            client.post(
+                "/auth/verify-login-otp",
+                json={"challenge_id": ch["challenge_id"], "otp": otp_1},
+            ).status_code
+            == 400
+        )
+
+    # Correct OTP verifies, creates session, and grants access
+    verified = client.post(
+        "/auth/verify-login-otp",
+        json={"challenge_id": ch["challenge_id"], "otp": otp_2},
+    )
+    assert verified.status_code == 200
+    token = verified.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/patients/me", headers=headers).status_code == 200
+
+    # Reusing the same OTP must fail atomically
+    reused = client.post(
+        "/auth/verify-login-otp",
+        json={"challenge_id": ch["challenge_id"], "otp": otp_2},
+    )
+    assert reused.status_code == 400
+
+    # Logout revokes session
+    assert client.post("/auth/logout", headers=headers).status_code == 200
+    assert client.get("/patients/me", headers=headers).status_code == 401
+
+    # Expired OTP rejected
+    rate_limit_mod.reset_rate_limits()
+    login_exp = client.post(
+        "/auth/login",
+        json={"identifier": "asha.patient@example.com", "password": "mysecretpassword"},
+    )
+    assert login_exp.status_code == 200
+    exp_ch = login_exp.json()["challenge_id"]
+    exp_otp = client.sent_emails[-1]["otp"]
+    with client.db_session_factory() as db:
+        row = db.query(LoginOTP).filter(LoginOTP.challenge_id == exp_ch).first()
+        row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=5)
+        db.commit()
     assert (
         client.post(
-            "/auth/login",
-            json={"phone": "01800000001", "password": "mysecretpassword"},
+            "/auth/verify-login-otp",
+            json={"challenge_id": exp_ch, "otp": exp_otp},
         ).status_code
-        == 200
+        == 400
     )
+
+    # Attempt limit locks challenge even if valid OTP submitted afterwards
+    rate_limit_mod.reset_rate_limits()
+    login_lock = client.post(
+        "/auth/login",
+        json={"identifier": "asha.patient@example.com", "password": "mysecretpassword"},
+    )
+    lock_ch = login_lock.json()["challenge_id"]
+    lock_otp = client.sent_emails[-1]["otp"]
+    wrong_code = "111111" if lock_otp != "111111" else "222222"
+    for _ in range(5):
+        r = client.post(
+            "/auth/verify-login-otp",
+            json={"challenge_id": lock_ch, "otp": wrong_code},
+        )
+        assert r.status_code == 400
+    assert (
+        client.post(
+            "/auth/verify-login-otp",
+            json={"challenge_id": lock_ch, "otp": lock_otp},
+        ).status_code
+        == 400
+    )
+
+    # Brevo failure modes (invalid key, unverified sender, network failure, timeout) never leak keys or create sessions
+    for mode, expected_snippet in [
+        ("invalid_key", "authentication"),
+        ("unverified_sender", "sender"),
+        ("network_error", "reach"),
+        ("timeout", "timed out"),
+    ]:
+        rate_limit_mod.reset_rate_limits()
+        client.brevo_state["mode"] = mode
+        failed_mail = client.post(
+            "/auth/login",
+            json={"identifier": "asha.patient@example.com", "password": "mysecretpassword"},
+        )
+        assert failed_mail.status_code == 502
+        detail = failed_mail.json()["detail"].lower()
+        assert expected_snippet in detail
+        assert "test-brevo-api-key-secret" not in detail
+    client.brevo_state["mode"] = "ok"
+
+    # Per-patient OTP send rate limit returns 429 after max requests
+    rate_limit_mod.reset_rate_limits()
+    for _ in range(10):
+        ok = client.post(
+            "/auth/login",
+            json={"identifier": "asha.patient@example.com", "password": "mysecretpassword"},
+        )
+        assert ok.status_code == 200
+    patient_rate_limited = client.post(
+        "/auth/login",
+        json={"identifier": "asha.patient@example.com", "password": "mysecretpassword"},
+    )
+    assert patient_rate_limited.status_code == 429
+
+    # Login rate limit on failed attempts returns 429 after max requests
+    rate_limit_mod.reset_rate_limits()
+    for _ in range(10):
+        client.post(
+            "/auth/login",
+            json={"identifier": "asha.patient@example.com", "password": "wrongpassword"},
+        )
+    rate_limited = client.post(
+        "/auth/login",
+        json={"identifier": "asha.patient@example.com", "password": "wrongpassword"},
+    )
+    assert rate_limited.status_code == 429
 
     # DEMO_MODE=false disables guest login & DEMO_PATIENT_TOKEN
     monkeypatch.setenv("DEMO_MODE", "false")
@@ -252,22 +526,149 @@ def test_health_auth_consent_bcrypt_and_demo_mode_gate(client: TestClient, monke
     )
 
 
-def test_hospital_a_to_hospital_b_continuity_and_clash_flag(client: TestClient, monkeypatch):
-    from app.seed import seed_demo_data
+def test_existing_patient_safe_email_enrollment_and_data_preservation(client: TestClient, tmp_path):
+    from sqlalchemy import create_engine
+    from app.database import migrate_database
+    from app.models import Allergy, AuthSession, MedicalTest, Medicine, Patient, Visit
 
-    # Register synthetic test patient with consent
-    reg = client.post(
+    # 1) Verify migrate_database safely adds email + email_verified to a legacy DB without deleting rows
+    legacy_db = tmp_path / "legacy.db"
+    con = sqlite3.connect(str(legacy_db))
+    con.execute(
+        """CREATE TABLE patients (
+            patient_id INTEGER PRIMARY KEY,
+            patient_code VARCHAR(32) UNIQUE NOT NULL,
+            name VARCHAR(120) NOT NULL,
+            date_of_birth DATE,
+            phone VARCHAR(32) UNIQUE NOT NULL,
+            password_hash VARCHAR(128) NOT NULL,
+            blood_group VARCHAR(16),
+            preferred_language VARCHAR(8) NOT NULL,
+            next_follow_up_note VARCHAR(120),
+            consent_accepted BOOLEAN NOT NULL,
+            consented_at DATETIME,
+            created_at DATETIME NOT NULL
+        )"""
+    )
+    con.execute(
+        "INSERT INTO patients VALUES (1, 'CB-999', 'Legacy Patient', NULL, '01700000999', 'hashval', 'O+', 'en', NULL, 1, '2026-01-01', '2026-01-01')"
+    )
+    con.commit()
+    con.close()
+
+    legacy_engine = create_engine(
+        f"sqlite:///{legacy_db.as_posix()}",
+        connect_args={"check_same_thread": False},
+    )
+    migrate_database(legacy_engine)
+    con2 = sqlite3.connect(str(legacy_db))
+    cols = [c[1] for c in con2.execute("PRAGMA table_info(patients)").fetchall()]
+    row = con2.execute(
+        "SELECT patient_id, patient_code, email, email_verified, consent_accepted FROM patients WHERE patient_id=1"
+    ).fetchone()
+    con2.close()
+    assert "email" in cols and "email_verified" in cols
+    assert row == (1, "CB-999", None, 0, 1)
+
+    # 2) Seeded CB-001 (existing patient without verified email) must go through safe email enrollment
+    with client.db_session_factory() as db:
+        cb001 = db.query(Patient).filter(Patient.patient_code == "CB-001").first()
+        assert cb001 is not None
+        assert cb001.email is None
+        assert cb001.email_verified is False
+        orig_id = cb001.patient_id
+        orig_hash = cb001.password_hash
+        orig_visits = db.query(Visit).filter(Visit.patient_id == orig_id).count()
+        orig_allergies = db.query(Allergy).filter(Allergy.patient_id == orig_id).count()
+        assert orig_visits == 4
+        assert orig_allergies == 1
+
+    login_step = client.post(
+        "/auth/login",
+        json={"identifier": "01711000001", "password": "carebridge"},
+    )
+    assert login_step.status_code == 200
+    body = login_step.json()
+    assert body["status"] == "email_enrollment_required"
+    assert body["enrollment_token"]
+
+    enroll_start = client.post(
+        "/auth/enroll-email/start",
+        json={
+            "enrollment_token": body["enrollment_token"],
+            "email": "mr.rahman.demo@example.com",
+        },
+    )
+    assert enroll_start.status_code == 200
+    ch_id = enroll_start.json()["challenge_id"]
+    otp = client.sent_emails[-1]["otp"]
+
+    # Also test duplicate email prevention when another account registers/owns the email
+    dup_reg = client.post(
         "/auth/register",
         json={
-            "name": "Synthetic Patient",
-            "phone": "01811223344",
+            "name": "Duplicate Email User",
+            "phone": "01899887766",
+            "email": "other.user@example.com",
             "password": "testpassword123",
             "consent_accepted": True,
         },
     )
-    assert reg.status_code == 201
-    patient_id = reg.json()["patient"]["patient_id"]
-    token = reg.json()["access_token"]
+    assert dup_reg.status_code == 201
+    assert (
+        client.post(
+            "/auth/verify-login-otp",
+            json={"challenge_id": dup_reg.json()["challenge_id"], "otp": client.sent_emails[-1]["otp"]},
+        ).status_code
+        == 200
+    )
+
+    # Second patient trying to register with same email gets 409
+    dup_conflict = client.post(
+        "/auth/register",
+        json={
+            "name": "Dup Conflict",
+            "phone": "01899887700",
+            "email": "other.user@example.com",
+            "password": "testpassword123",
+            "consent_accepted": True,
+        },
+    )
+    assert dup_conflict.status_code == 409
+
+    verified = client.post(
+        "/auth/verify-login-otp",
+        json={"challenge_id": ch_id, "otp": otp},
+    )
+    assert verified.status_code == 200
+    assert verified.json()["patient"]["patient_id"] == orig_id
+    assert verified.json()["patient"]["email"] == "mr.rahman.demo@example.com"
+    assert verified.json()["patient"]["email_verified"] is True
+
+    # Confirm all medical records, password hash, consent, and Geniffy space are preserved
+    with client.db_session_factory() as db:
+        after = db.query(Patient).filter(Patient.patient_id == orig_id).first()
+        assert after.password_hash == orig_hash
+        assert after.consent_accepted is True
+        assert db.query(Visit).filter(Visit.patient_id == orig_id).count() == orig_visits
+        assert db.query(Allergy).filter(Allergy.patient_id == orig_id).count() == orig_allergies
+        assert db.query(Medicine).count() >= 4
+        assert db.query(MedicalTest).count() >= 5
+        assert db.query(AuthSession).filter(AuthSession.patient_id == orig_id).count() >= 1
+
+
+def test_hospital_a_to_hospital_b_continuity_and_clash_flag(client: TestClient, monkeypatch):
+    from app.seed import seed_demo_data
+
+    auth_data = _register_and_verify(
+        client,
+        name="Synthetic Patient",
+        phone="01811223344",
+        email="synthetic.patient@example.com",
+        password="testpassword123",
+    )
+    patient_id = auth_data["patient"]["patient_id"]
+    token = auth_data["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
     space_key = f"user_patient-{patient_id}"
 
@@ -400,7 +801,6 @@ def test_hospital_a_to_hospital_b_continuity_and_clash_flag(client: TestClient, 
     assert "penicillin drugs" in brief_fallback.json()["summary_text"]
 
     # Hospital B clashing prescription check (Amoxyclav vs "penicillin drugs" + repeat Blood test)
-    # Record Hospital A blood test as today's/recent visit so lookback window triggers repeat-test check
     recent_visit = client.post(
         "/visits",
         headers=headers,
@@ -438,25 +838,22 @@ def test_forget_me_deletes_geniffy_files_records_sessions_and_patient(client: Te
     from app.models import (
         Allergy,
         AuthSession,
-        MedicalTest,
-        Medicine,
+        EmailEnrollmentSession,
+        LoginOTP,
         Patient,
         PrescriptionDocument,
         Visit,
     )
 
-    reg = client.post(
-        "/auth/register",
-        json={
-            "name": "Forget Me Patient",
-            "phone": "01955667788",
-            "password": "forgetmepass1",
-            "consent_accepted": True,
-        },
+    auth_data = _register_and_verify(
+        client,
+        name="Forget Me Patient",
+        phone="01955667788",
+        email="forget.me@example.com",
+        password="forgetmepass1",
     )
-    assert reg.status_code == 201
-    patient_id = reg.json()["patient"]["patient_id"]
-    token = reg.json()["access_token"]
+    patient_id = auth_data["patient"]["patient_id"]
+    token = auth_data["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
     _install_fake_ocr_and_groq(
@@ -509,10 +906,12 @@ def test_forget_me_deletes_geniffy_files_records_sessions_and_patient(client: Te
     assert f"user_patient-{patient_id}" not in client.fake_geniffy_store
     assert not patient_upload_dir.exists()
 
-    # Verify DB records, sessions, and patient are completely removed
+    # Verify DB records, OTPs, sessions, and patient are completely removed
     with client.db_session_factory() as db:
         assert db.query(Patient).filter(Patient.patient_id == patient_id).first() is None
         assert db.query(AuthSession).filter(AuthSession.patient_id == patient_id).count() == 0
+        assert db.query(LoginOTP).filter(LoginOTP.patient_id == patient_id).count() == 0
+        assert db.query(EmailEnrollmentSession).filter(EmailEnrollmentSession.patient_id == patient_id).count() == 0
         assert db.query(Visit).filter(Visit.patient_id == patient_id).count() == 0
         assert db.query(Allergy).filter(Allergy.patient_id == patient_id).count() == 0
         assert (
@@ -526,7 +925,7 @@ def test_forget_me_deletes_geniffy_files_records_sessions_and_patient(client: Te
     assert (
         client.post(
             "/auth/login",
-            json={"phone": "01955667788", "password": "forgetmepass1"},
+            json={"identifier": "01955667788", "password": "forgetmepass1"},
         ).status_code
         == 401
     )

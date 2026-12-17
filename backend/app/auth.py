@@ -39,6 +39,24 @@ def create_session_token(db: Session, patient_id: int, is_guest: bool = False) -
     return token
 
 
+def revoke_session_token(db: Session, token: str) -> None:
+    if not token:
+        return
+    db.query(AuthSession).filter(AuthSession.token == token).delete(synchronize_session=False)
+    db.commit()
+
+
+def extract_bearer_token(
+    authorization: Optional[str] = Header(default=None),
+    x_patient_token: Optional[str] = Header(default=None),
+) -> Optional[str]:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization.split(" ", 1)[1].strip()
+    if x_patient_token:
+        return x_patient_token.strip()
+    return None
+
+
 def get_current_patient(
     authorization: Optional[str] = Header(default=None),
     x_patient_token: Optional[str] = Header(default=None),
@@ -50,12 +68,7 @@ def get_current_patient(
     Demo token authentication is permitted only when DEMO_MODE=true.
     """
     settings = get_settings()
-    token: Optional[str] = None
-
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization.split(" ", 1)[1].strip()
-    elif x_patient_token:
-        token = x_patient_token.strip()
+    token = extract_bearer_token(authorization, x_patient_token)
 
     if not token:
         raise HTTPException(
