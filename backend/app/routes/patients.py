@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from geniffy import GeniffyError
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -8,7 +9,7 @@ from app.auth import (
     verify_password,
 )
 from app.database import get_db
-from app.models import Allergy, Patient
+from app.models import Allergy, Patient, utcnow
 from app.schemas import (
     AllergyIn,
     AllergyOut,
@@ -17,7 +18,7 @@ from app.schemas import (
     PatientProfileOut,
     PatientUpdateRequest,
 )
-from app.services.memory import sync_patient_memory
+from app.services.memory import revoke_patient_memory, sync_patient_memory
 
 router = APIRouter(tags=["patients"])
 
@@ -33,6 +34,8 @@ def _serialize_patient(patient: Patient) -> PatientProfileOut:
         blood_group=patient.blood_group,
         preferred_language=patient.preferred_language,
         next_follow_up_note=patient.next_follow_up_note,
+        consent_given=bool(patient.consent_given),
+        consent_at=patient.consent_at,
         allergies=[AllergyOut.model_validate(a) for a in patient.allergies],
         created_at=patient.created_at,
     )
@@ -75,11 +78,34 @@ def update_my_profile(
     current_patient: Patient = Depends(get_current_patient),
     db: Session = Depends(get_db),
 ):
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    consent_update = updates.pop("consent_given", None)
+
+    for field, value in updates.items():
         setattr(current_patient, field, value)
+
+    if consent_update is True:
+        if not current_patient.consent_given or current_patient.consent_at is None:
+            current_patient.consent_at = utcnow()
+        current_patient.consent_given = True
+    elif consent_update is False:
+        current_patient.consent_given = False
+        current_patient.consent_at = None
+
     db.commit()
     db.refresh(current_patient)
-    sync_patient_memory(db, current_patient.patient_id)
+
+    if consent_update is False:
+        try:
+            revoke_patient_memory(current_patient.patient_id)
+        except GeniffyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Consent revoked locally, but failed to delete Geniffy memory space: {exc}",
+            ) from exc
+    else:
+        sync_patient_memory(db, current_patient.patient_id)
+
     return _serialize_patient(current_patient)
 
 
