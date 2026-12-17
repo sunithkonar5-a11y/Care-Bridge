@@ -1,140 +1,216 @@
-# CareBridge
+<a id="top"></a>
 
-Patient-controlled medical history and prescription verification app built for **Studio1 Buildathon 2026** — **Track:** Healthcare | **Problem Statement:** PS-01 (Continuity of Care Across Hospitals).
+<div align="center">
+  <h1>🩺 CareBridge</h1>
+  <p><strong>A patient-owned visit, prescription, allergy, and 30-second doctor briefing app that keeps medical history continuous across hospitals.</strong></p>
+  <p><code>Buildathon 2026 · PS-01 · Healthcare Track (Continuity of Care Across Hospitals)</code></p>
 
----
+  <p>
+    <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-15-000000?style=for-the-badge&logo=nextdotjs&logoColor=white" alt="Next.js" /></a>
+    <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React" /></a>
+    <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" /></a>
+    <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" /></a>
+    <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" /></a>
+    <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" /></a>
+    <a href="https://www.sqlalchemy.org/"><img src="https://img.shields.io/badge/SQLAlchemy-D71F00?style=for-the-badge&logo=sqlalchemy&logoColor=white" alt="SQLAlchemy" /></a>
+    <a href="https://www.sqlite.org/"><img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" /></a>
+    <a href="https://docs.pydantic.dev/"><img src="https://img.shields.io/badge/Pydantic-E92063?style=for-the-badge&logo=pydantic&logoColor=white" alt="Pydantic" /></a>
+    <a href="https://github.com/PaddlePaddle/PaddleOCR"><img src="https://img.shields.io/badge/PaddleOCR-0052CC?style=for-the-badge" alt="PaddleOCR" /></a>
+    <a href="https://groq.com/"><img src="https://img.shields.io/badge/Groq-F55036?style=for-the-badge" alt="Groq" /></a>
+    <a href="https://geniffy.ai/"><img src="https://img.shields.io/badge/Geniffy-6D28D9?style=for-the-badge" alt="Geniffy" /></a>
+    <a href="https://docs.pytest.org/"><img src="https://img.shields.io/badge/pytest-0A9EDC?style=for-the-badge&logo=pytest&logoColor=white" alt="pytest" /></a>
+  </p>
 
-## 1. Overview
+  <p>
+    <a href="#demo"><img src="https://img.shields.io/badge/Demo-1A56DB?style=for-the-badge" alt="Jump to Demo" /></a>
+    <a href="#architecture"><img src="https://img.shields.io/badge/Architecture-0891B2?style=for-the-badge" alt="Jump to Architecture" /></a>
+    <a href="#geniffy"><img src="https://img.shields.io/badge/Geniffy-6D28D9?style=for-the-badge" alt="Jump to Geniffy" /></a>
+    <a href="#setup"><img src="https://img.shields.io/badge/Setup-16A34A?style=for-the-badge" alt="Jump to Setup" /></a>
+    <a href="#api"><img src="https://img.shields.io/badge/API-D97706?style=for-the-badge" alt="Jump to API" /></a>
+    <a href="#team"><img src="https://img.shields.io/badge/Team-475569?style=for-the-badge" alt="Jump to Team" /></a>
+  </p>
+</div>
 
-| Field | Details |
-| :--- | :--- |
-| **Project Name** | CareBridge (v2.0.0) |
-| **One-Line Pitch** | A patient-owned visit, prescription, allergy, and 30-second doctor briefing app that keeps medical history continuous across hospitals. |
-| **Event & Track** | Studio1 Buildathon 2026 — Healthcare |
-| **Problem Statement** | PS-01: Continuity of Care Across Hospitals |
-
----
-
-## 2. The Problem, Who It Affects, and What Changes
-
-**The problem:** Patients often visit multiple clinics, diagnostic labs, and public or private hospitals without a shared electronic record. Paper prescriptions are lost or hard to read, and doctors in a new hospital lack context on past diagnoses, allergies, ongoing medicines, and recent tests.
-
-**Who it affects:**
-- **Patients and caregivers** managing chronic conditions (such as diabetes or hypertension) or repeat acute visits across different hospitals, especially elderly patients and bilingual (`English` / `বাংলা`) families.
-- **Doctors and clinicians** who have only a few minutes per consultation to reconstruct a patient's history and check for drug allergies or recently completed tests.
-
-**What changes with CareBridge:**
-- Patients store verified visits, medicines, test results, and allergies in one patient-controlled timeline.
-- Uploaded prescriptions go through OCR and structured extraction, then stop at a mandatory **patient verification screen** before anything is saved.
-- Before or during a consultation, patients can generate a **30-second Doctor Briefing** and see automated **allergy clash** and **repeat-test** flags.
-
----
-
-## 3. Key Features
-
-- **Prescription OCR & Structured Extraction:** Upload JPG, JPEG, PNG, or PDF prescriptions (`10 MB` max). Uses PaddleOCR API for text recognition and Groq (`llama-3.3-70b-versatile`) for structured JSON extraction, with offline demo fallbacks.
-- **Patient Verification Gate:** Side-by-side view of the original prescription, raw OCR text, and editable fields. Highlights uncertain fields (e.g., missing diagnosis, date, dosage, or `"As written"` instructions) and requires explicit checkbox confirmation before saving.
-- **30-Second Doctor Briefing:** Summarizes active allergies, key history, most recent visit, recent tests, and contextual memory highlights based on the current reason for visit (e.g., `"Fever again"`), with `.txt` download and print view.
-- **Safety Alerts:** Flags potential drug-class allergy clashes (`Penicillin`, `Sulfa`, `NSAID`, `Cephalosporin`, plus exact/substring allergy matches) and tests already recorded within the last `30` days.
-- **Contextual Memory (Geniffy + Local Sync):** Maintains per-patient memory of verified visits, active allergies, medicines, and tests, with a one-click **Forget Me / Forget My History** option.
-- **Bilingual UI (`EN | বাংলা`):** Full interface translation toggle between English and Bengali persisted to the patient profile. *(Note: Backend-generated doctor briefing text and OCR transcripts remain in English/original script.)*
-- **Offline / Keyless Demo Mode:** Works without external API keys on the backend and falls back to browser `localStorage` if the FastAPI server is unreachable.
+<!-- TODO: Add hero screenshot of the CareBridge Dashboard and Doctor Briefing view -->
 
 ---
 
-## 4. 3-Minute Demo Flow: Save, Return, Retrieve, Continue
+## Before vs With CareBridge
 
-Use the pre-seeded synthetic patient **Mr. Rahman (`CB-001`)** (`01711000001` / `carebridge`, or click **Continue as Guest**).
+Patients managing chronic conditions or repeat visits often move between public hospitals, private clinics, and diagnostic labs with no shared record. Paper prescriptions get lost, and doctors have only a few minutes per visit to reconstruct history.
 
-1. **Save (New Visit & OCR Verification):**
-   - Open **Add Visit** and upload a prescription image (in demo mode, naming a file with `penicillin` or `amox`, e.g., `amox_rx.png`, triggers a sample Amoxicillin prescription; otherwise it defaults to a Viral Fever prescription).
-   - Review the side-by-side **Verify Extracted Prescription** modal, edit any uncertain fields, observe the live **Allergy Clash** (Amoxicillin vs. Penicillin) or **Recent Test** (`HbA1c`) alert, check the confirmation box, and click **Confirm & Save Visit**.
-2. **Return (Cross-Hospital Timeline):**
-   - Navigate to **Visit History** to view records across multiple hospitals (`SSKM Hospital`, `NRS Medical College`, `Private Hospital`, `Medical College Kolkata`) and inspect details or delete a visit.
-3. **Retrieve (30-Second Doctor Briefing):**
-   - Return to **Dashboard** and click **Get Briefing** (or enter `"Fever again"` and click **Update**).
-   - Review the red **Allergy Alert** banner, **Key Medical History**, **Recent Visit**, and download or print the summary for the next doctor.
-4. **Continue (Memory Control & Profile Updates):**
-   - Check the **Alerts & Memory** panel on the right to see recalled items, toggle `বাংলা | EN`, add or remove allergies in **Profile**, or click **Forget My History** to clear contextual memory.
+| Area | Before CareBridge | With CareBridge |
+| :--- | :--- | :--- |
+| **Hospital Records** | Paper slips scattered across different hospitals and labs | Unified, patient-owned timeline ordered newest-first across hospitals |
+| **Prescription Entry** | Manual typing or unreadable handwriting | PaddleOCR + Groq extraction followed by a mandatory patient verification gate |
+| **Allergy & Test Safety** | Easy to miss drug allergies or repeat recent blood tests | Live checks for drug-class allergy clashes (`Penicillin`, `Sulfa`, `NSAID`, `Cephalosporin`) and tests recorded in the last `30` days |
+| **Doctor Handover** | Patient tries to recall months of visits and doses from memory | Instant 30-second Doctor Briefing with `.txt` export and print view |
+| **Language & Control** | English-only forms with unclear data retention | `EN \| বাংলা` UI toggle and one-click **Forget Me / Forget My History** memory deletion |
+
+<p align="right"><a href="#top">Back to top</a></p>
 
 ---
 
-## 5. Architecture
+## Key Features
+
+<table>
+  <thead>
+    <tr>
+      <th>Feature</th>
+      <th>What It Does</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Prescription OCR &amp; AI Extraction</strong></td>
+      <td>Accepts JPG, JPEG, PNG, and PDF uploads (up to <code>10 MB</code>). Runs PaddleOCR API + Groq (<code>llama-3.3-70b-versatile</code>) with offline deterministic fallbacks.</td>
+    </tr>
+    <tr>
+      <td><strong>Patient Verification Gate</strong></td>
+      <td>Shows original prescription, raw OCR text, and editable fields side by side. Highlights uncertain items and requires checkbox confirmation (<code>confirmed: true</code>) before saving.</td>
+    </tr>
+    <tr>
+      <td><strong>30-Second Doctor Briefing</strong></td>
+      <td>Generates a concise summary of active allergies, key diagnoses, latest visit, recent tests, and memory highlights tailored to a reason for visit (e.g., <code>"Fever again"</code>).</td>
+    </tr>
+    <tr>
+      <td><strong>Live Safety Checks</strong></td>
+      <td>Flags potential drug-class allergy conflicts and tests already completed or ordered within the past <code>30</code> days while typing a visit or verifying a prescription.</td>
+    </tr>
+    <tr>
+      <td><strong>Per-Patient Contextual Memory</strong></td>
+      <td>Syncs verified allergies, diagnoses, medicines, and tests to Geniffy and an in-process local store, with one-click deletion.</td>
+    </tr>
+    <tr>
+      <td><strong>Bilingual UI &amp; Offline Demo Mode</strong></td>
+      <td>Switches UI labels between English and Bengali (<code>EN | বাংলা</code>) and falls back to browser <code>localStorage</code> if the backend server is unreachable.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p align="right"><a href="#top">Back to top</a></p>
+
+---
+
+<a id="demo"></a>
+
+## 🎬 3-Minute Demo Flow
+
+Sign in with synthetic demo patient **Mr. Rahman (`CB-001`)** using `01711000001` / `carebridge`, or click **Continue as Guest**.
+
+<!-- TODO: Add 3-minute walkthrough demo video link or animated GIF -->
 
 ```mermaid
 flowchart LR
-    U[Patient / Caregiver<br/>Next.js 15 Web UI] -->|Bearer Token + JSON / Multipart| API[FastAPI Backend<br/>Port 8000]
+    S(["1. SAVE<br/>Upload prescription or log visit<br/>Verify OCR fields and confirm"])
+    R(["2. RETURN<br/>Open cross-hospital timeline<br/>Review SSKM, NRS &amp; Private visits"])
+    T(["3. RETRIEVE<br/>Click Get Briefing<br/>Enter 'Fever again' for 30s summary"])
+    C(["4. CONTINUE<br/>Check allergy &amp; repeat-test alerts<br/>Toggle EN/BN or Forget History"])
 
-    subgraph Services["Backend Services"]
-        AUTH[Auth & Session<br/>auth.py]
-        OCR[OCR Service<br/>paddle_ocr.py]
-        EXT[Structured Extractor<br/>groq_extractor.py]
-        VAL[Validator<br/>prescription_validator.py]
-        SAF[Safety Checks<br/>safety.py]
-        SUM[Doctor Briefing<br/>summary.py]
-        MEM[Memory Sync<br/>memory.py]
+    S --> R --> T --> C
+
+    style S fill:#1A56DB,stroke:#1E3A8A,color:#FFFFFF
+    style R fill:#0891B2,stroke:#155E75,color:#FFFFFF
+    style T fill:#16A34A,stroke:#14532D,color:#FFFFFF
+    style C fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF
+```
+
+1. **Save:** Open **Add Visit** and upload a prescription image (in demo mode, filenames containing `penicillin` or `amox` load a sample Amoxicillin prescription; other files default to a Viral Fever sample). Review the side-by-side **Verify Extracted Prescription** modal, check the confirmation box, and click **Confirm & Save Visit**.
+2. **Return:** Open **Visit History** to inspect past consultations across hospitals (`SSKM Hospital`, `NRS Medical College`, `Private Hospital`, `Medical College Kolkata`) or delete a record.
+3. **Retrieve:** Click **Get Briefing** on the Dashboard (default context `"Fever again"`) to view the red **Allergy Alert** banner, **Key Medical History**, **Recent Visit**, and download/print the briefing.
+4. **Continue:** Inspect **Alerts & Memory**, update allergies in **Profile**, switch `বাংলা | EN`, or click **Forget My History** to clear contextual memory.
+
+<!-- TODO: Add screenshots of the Verification Modal and 30-second Doctor Briefing -->
+
+<p align="right"><a href="#top">Back to top</a></p>
+
+---
+
+<a id="architecture"></a>
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    UI["Next.js 15 Frontend<br/>React 19 + TypeScript"] -->|Bearer Token + JSON / Multipart| API["FastAPI Backend<br/>Port 8000"]
+
+    subgraph Services["Backend Services (backend/app/services/)"]
+        AUTH["auth.py<br/>Session &amp; Token Guard"]
+        OCR["paddle_ocr.py<br/>Upload Validation &amp; OCR"]
+        EXT["groq_extractor.py<br/>Structured JSON Parser"]
+        VAL["prescription_validator.py<br/>Uncertainty Flagging"]
+        SAF["safety.py<br/>Allergy &amp; Repeat-Test Alerts"]
+        SUM["summary.py<br/>30s Doctor Briefing"]
+        MEM["memory.py<br/>Contextual Memory Sync"]
     end
 
     API --> AUTH
     API --> OCR
-    OCR -->|Live Key| PADDLE[PaddleOCR Official API]
-    OCR -->|No Key| OCRFB[Demo OCR Fallback]
+    OCR -->|PADDLEOCR_ACCESS_TOKEN| PADDLE["PaddleOCR Official API"]
+    OCR -->|No key| OCRFB["Demo OCR Fallback"]
     OCR --> EXT
-    EXT -->|Live Key| GROQ[Groq Chat API]
-    EXT -->|No Key| EXTFB[Rule-Based Parser]
+    EXT -->|GROQ_API_KEY| GROQ["Groq Chat API"]
+    EXT -->|No key| EXTFB["Rule-Based Parser"]
     EXT --> VAL
-    VAL -->|Patient Confirms| DB[(SQLite<br/>carebridge.db)]
+    VAL -->|confirmed = true| DB[("SQLite<br/>carebridge.db")]
     API --> SAF
     SAF --> DB
     API --> SUM
     SUM --> DB
     SUM --> MEM
     DB --> MEM
-    MEM -->|Live Key: sync & delete| GEN[Geniffy API<br/>patient-id namespace]
-    MEM -->|Fallback / Local Cache| LMEM[(In-Process Memory Store)]
-    U -.->|Backend Unreachable| LS[(Browser localStorage<br/>Fallback)]
+    MEM -->|GENIFFY_API_KEY: sync &amp; delete| GEN["Geniffy API<br/>patient-id namespace"]
+    MEM -->|Local cache / fallback| LMEM[("In-Process Memory Store")]
+    UI -.->|Backend unreachable| LS[("Browser localStorage<br/>Offline Fallback")]
+
+    style UI fill:#1A56DB,stroke:#1E3A8A,color:#FFFFFF
+    style API fill:#0F766E,stroke:#115E59,color:#FFFFFF
+    style DB fill:#003B57,stroke:#082F49,color:#FFFFFF
+    style PADDLE fill:#0052CC,stroke:#1E3A8A,color:#FFFFFF
+    style GROQ fill:#D97706,stroke:#92400E,color:#FFFFFF
+    style GEN fill:#6D28D9,stroke:#4C1D95,color:#FFFFFF
+    style OCRFB fill:#475569,stroke:#334155,color:#FFFFFF
+    style EXTFB fill:#475569,stroke:#334155,color:#FFFFFF
+    style LMEM fill:#475569,stroke:#334155,color:#FFFFFF
+    style LS fill:#475569,stroke:#334155,color:#FFFFFF
 ```
 
----
-
-## 6. How Geniffy Is Used
-
-CareBridge pairs SQLite persistence with Geniffy contextual memory so verified patient facts stay organized per patient and can be cleared on request.
-
-- **One space per patient:** Every patient is isolated under `user_id = f"patient-{patient_id}"` when syncing to `POST {GENIFFY_API_URL}/memories/sync` and deleting via `DELETE {GENIFFY_API_URL}/memories/patient-{patient_id}`, and keyed by `patient_id` in `_LOCAL_MEMORY_STORE` in [backend/app/services/memory.py](backend/app/services/memory.py). Patient authentication resolves `patient_id` strictly from the session token in [backend/app/auth.py](backend/app/auth.py).
-- **What is saved:** `sync_patient_memory` in [backend/app/services/memory.py](backend/app/services/memory.py) builds memory items **only from verified SQLite records**:
-  - Active allergies (`category: "allergy"`)
-  - Visits with diagnoses (`category: "visit"`)
-  - Prescribed medicines (`category: "medicine"`)
-  - Medical tests and results/statuses (`category: "test"`)
-  - Unverified OCR extractions are **not** synced until the patient explicitly confirms in [backend/app/routes/prescriptions.py](backend/app/routes/prescriptions.py) (`PUT /prescriptions/{document_id}/verify` with `confirmed: true`).
-- **When it is recalled:**
-  - `GET /memory` in [backend/app/routes/memory.py](backend/app/routes/memory.py) loads memory for the **Alerts & Memory** sidebar in [frontend/components/AlertsMemoryPanel.tsx](frontend/components/AlertsMemoryPanel.tsx) (wired in [frontend/app/page.tsx](frontend/app/page.tsx)).
-  - `POST /visits/briefing` in [backend/app/routes/visits.py](backend/app/routes/visits.py) calls `retrieve_patient_memory` inside [backend/app/services/summary.py](backend/app/services/summary.py) using `reason_for_visit` (default UI query `"Fever again"` in [frontend/components/DoctorBriefingView.tsx](frontend/components/DoctorBriefingView.tsx)) and attaches up to 5 `memory_highlights`.
-  - **Implementation note (partly working):** While `sync_patient_memory` and `delete_patient_memory` call the Geniffy HTTP endpoints when `GENIFFY_API_KEY` is configured, `retrieve_patient_memory` in [backend/app/services/memory.py](backend/app/services/memory.py) currently queries `_LOCAL_MEMORY_STORE[patient_id]` in memory (matching query keywords and always preserving allergy items) rather than querying a remote Geniffy search endpoint.
-- **Correction:** Any verified update—editing or deleting a visit in [backend/app/routes/visits.py](backend/app/routes/visits.py), updating profile fields, or adding/removing allergies in [backend/app/routes/patients.py](backend/app/routes/patients.py)—triggers `sync_patient_memory` to rebuild the patient's memory entries from SQLite and push the updated list to Geniffy. *(Note: `PUT /visits/{visit_id}` exists on the backend, though the current UI only exposes visit deletion, not inline visit editing.)*
-- **Deletion:** `DELETE /memory` in [backend/app/routes/memory.py](backend/app/routes/memory.py) calls `delete_patient_memory` in [backend/app/services/memory.py](backend/app/services/memory.py):
-  - Default (`wipe_records=false`, triggered by **Forget Me** / **Forget My History** in [frontend/components/AppShell.tsx](frontend/components/AppShell.tsx), [frontend/components/AlertsMemoryPanel.tsx](frontend/components/AlertsMemoryPanel.tsx), and [frontend/components/ProfileSettingsView.tsx](frontend/components/ProfileSettingsView.tsx)): clears `_LOCAL_MEMORY_STORE[patient_id]`, marks the patient as deleted in `_DELETED_MEMORY_PATIENTS` until a new verified save happens, and sends `DELETE` to Geniffy when configured.
-  - With `?wipe_records=true`: also deletes the patient's `Allergy` and `Visit` rows (cascading to `Medicine` and `MedicalTest`) from SQLite. *(Note: `_DELETED_MEMORY_PATIENTS` is held in process memory and resets if the backend server restarts.)*
+<p align="right"><a href="#top">Back to top</a></p>
 
 ---
 
-## 7. Tech Stack
+<a id="geniffy"></a>
+
+## 🧠 How Geniffy Is Used
+
+CareBridge pairs SQLite with Geniffy contextual memory so verified patient facts stay isolated per patient and can be cleared on request.
+
+| Aspect | Behavior in Code | Exact Source Files |
+| :--- | :--- | :--- |
+| **One Space Per Patient** | Isolated via `user_id = f"patient-{patient_id}"` on Geniffy sync/delete calls and keyed by `patient_id` in `_LOCAL_MEMORY_STORE`. Tokens resolve `patient_id` server-side only. | [memory.py](backend/app/services/memory.py), [auth.py](backend/app/auth.py) |
+| **What Is Saved** | `sync_patient_memory` builds entries strictly from verified SQLite rows: active allergies, visit diagnoses, medicines, and medical tests. Unverified OCR output is never synced until `confirmed: true`. | [memory.py](backend/app/services/memory.py), [prescriptions.py](backend/app/routes/prescriptions.py) |
+| **When It Is Recalled** | `GET /memory` populates the **Alerts & Memory** sidebar; `POST /visits/briefing` calls `retrieve_patient_memory` with `reason_for_visit` (default `"Fever again"`) for up to 5 `memory_highlights`. *(Note: `retrieve_patient_memory` currently filters `_LOCAL_MEMORY_STORE` in memory rather than calling a remote Geniffy query endpoint.)* | [memory.py](backend/app/routes/memory.py), [summary.py](backend/app/services/summary.py), [AlertsMemoryPanel.tsx](frontend/components/AlertsMemoryPanel.tsx), [DoctorBriefingView.tsx](frontend/components/DoctorBriefingView.tsx), [page.tsx](frontend/app/page.tsx) |
+| **Correction** | Updating profile fields, adding/deleting allergies, or updating/deleting visits triggers `sync_patient_memory`, which rebuilds the patient's list from SQLite and pushes it to Geniffy. *(Note: `PUT /visits/{visit_id}` exists on the backend; the current UI exposes delete, not inline visit edit.)* | [visits.py](backend/app/routes/visits.py), [patients.py](backend/app/routes/patients.py) |
+| **Deletion** | `DELETE /memory` clears `_LOCAL_MEMORY_STORE[patient_id]`, marks `patient_id` in `_DELETED_MEMORY_PATIENTS` (in-process set), and sends `DELETE {GENIFFY_API_URL}/memories/patient-{patient_id}` if `GENIFFY_API_KEY` is set. Passing `?wipe_records=true` also deletes SQLite `Allergy` and `Visit` rows. | [memory.py](backend/app/routes/memory.py), [memory.py](backend/app/services/memory.py), [AppShell.tsx](frontend/components/AppShell.tsx), [ProfileSettingsView.tsx](frontend/components/ProfileSettingsView.tsx) |
+
+<p align="right"><a href="#top">Back to top</a></p>
+
+---
+
+## Tech Stack & Project Structure
 
 | Layer | Technology | Purpose |
 | :--- | :--- | :--- |
-| **Frontend** | Next.js (`^15.1.6`), React (`^19.0.0`), TypeScript (`^5.7.3`) | Responsive single-page dashboard, verification modal, timeline, and doctor briefing UI |
-| **Styling & Icons** | Tailwind CSS (`^4.0.0`), `lucide-react` (`^0.469.0`) | UI components, print styles, and medical icons |
-| **Backend API** | FastAPI (`>=0.115.0`), Uvicorn (`>=0.32.0`), Pydantic (`>=2.9.0`), `pydantic-settings` (`>=2.6.0`) | REST endpoints, request/response validation, and CORS middleware |
-| **Database** | SQLAlchemy (`>=2.0.36`), SQLite (`carebridge.db`) | Persistent storage for patients, sessions, visits, medicines, tests, allergies, and documents |
-| **OCR & File Handling** | PaddleOCR Official API, Pillow (`>=10.4.0`), `python-multipart` (`>=0.0.12`), `httpx` (`>=0.27.2`) | Upload validation (JPG/PNG/PDF) and prescription text extraction |
-| **Structured Extraction** | Groq Chat Completions API (`llama-3.3-70b-versatile`) | Converts raw OCR text into structured JSON fields with uncertainty flags |
-| **Contextual Memory** | Geniffy API + in-process sync cache | Per-patient memory sync (`sync`) and deletion (`Forget Me`) |
-| **Testing** | `pytest` (`>=8.3.0`), FastAPI `TestClient` | Backend API and workflow integration tests |
+| **Frontend** | Next.js `^15.1.6`, React `^19.0.0`, TypeScript `^5.7.3` | Responsive SPA dashboard, verification modal, timeline, and doctor briefing |
+| **Styling & Icons** | Tailwind CSS `^4.0.0`, `lucide-react` `^0.469.0` | Light UI styling, print media rules, and icons |
+| **Backend API** | FastAPI `>=0.115.0`, Uvicorn `>=0.32.0`, Pydantic `>=2.9.0`, `pydantic-settings` `>=2.6.0` | REST routes, schema validation, and CORS middleware |
+| **Database** | SQLAlchemy `>=2.0.36`, SQLite (`carebridge.db`) | Persistence for patients, sessions, visits, medicines, tests, allergies, and uploads |
+| **OCR & Extraction** | PaddleOCR API, Pillow `>=10.4.0`, `python-multipart` `>=0.0.12`, `httpx` `>=0.27.2`, Groq (`llama-3.3-70b-versatile`) | Upload validation (JPG/PNG/PDF), OCR text recognition, and structured JSON extraction |
+| **Contextual Memory** | Geniffy API + in-process sync cache | Per-patient memory sync and deletion |
+| **Testing** | `pytest` `>=8.3.0`, FastAPI `TestClient` | Backend API and workflow integration tests |
 
----
-
-## 8. Project Structure
+<details>
+<summary>Project Structure (click to expand)</summary>
 
 ```text
 Care-Bridge/
@@ -146,12 +222,12 @@ Care-Bridge/
 │   ├── requirements.txt
 │   ├── app/
 │   │   ├── __init__.py
-│   │   ├── auth.py                        # Token session & password helpers
-│   │   ├── config.py                      # Environment settings (Pydantic)
-│   │   ├── database.py                    # SQLAlchemy engine & session setup
-│   │   ├── main.py                        # FastAPI app factory & lifespan seed
-│   │   ├── models.py                      # ORM models (Patient, Visit, Medicine, etc.)
-│   │   ├── schemas.py                     # Pydantic request/response schemas
+│   │   ├── auth.py                        # Token session & SHA-256 password helpers
+│   │   ├── config.py                      # Pydantic settings loaded from backend/.env
+│   │   ├── database.py                    # SQLAlchemy engine & session dependency
+│   │   ├── main.py                        # FastAPI app factory & startup seed
+│   │   ├── models.py                      # ORM tables (Patient, Visit, Medicine, etc.)
+│   │   ├── schemas.py                     # Pydantic request & response schemas
 │   │   ├── seed.py                        # Synthetic demo patient Mr. Rahman (CB-001)
 │   │   ├── routes/
 │   │   │   ├── health.py                  # GET /health
@@ -167,7 +243,7 @@ Care-Bridge/
 │   │       ├── safety.py                  # Allergy clash & 30-day repeat-test checks
 │   │       └── summary.py                 # 30-second doctor briefing builder
 │   └── tests/
-│       └── test_carebridge.py             # Pytest suite (3 end-to-end test functions)
+│       └── test_carebridge.py             # Pytest suite (3 integration test functions)
 └── frontend/
     ├── package.json
     ├── next.config.ts
@@ -176,7 +252,7 @@ Care-Bridge/
     ├── app/
     │   ├── globals.css
     │   ├── layout.tsx
-    │   └── page.tsx                       # Main SPA state & view router
+    │   └── page.tsx                       # Main SPA state & screen router
     ├── components/
     │   ├── AddVisitView.tsx
     │   ├── AlertsMemoryPanel.tsx
@@ -189,24 +265,28 @@ Care-Bridge/
     │   ├── ProfileSettingsView.tsx
     │   └── VisitHistoryView.tsx
     ├── lib/
-    │   └── i18n.ts                        # English & Bengali (বাংলা) UI strings
+    │   └── i18n.ts                        # English & Bengali (বাংলা) UI translations
     ├── services/
     │   └── api.ts                         # Fetch client + localStorage offline fallback
     └── types/
-        └── carebridge.ts                  # Shared TypeScript interfaces
+        └── carebridge.ts                  # TypeScript data models
 ```
+
+</details>
+
+<p align="right"><a href="#top">Back to top</a></p>
 
 ---
 
-## 9. Setup (Windows & macOS/Linux)
+<a id="setup"></a>
 
-### Prerequisites
-- Python (`venv` and `pip`)
-- Node.js and `npm`
+## Setup & Environment Variables
 
-### Backend Setup (`http://localhost:8000`)
+Every backend and frontend environment variable has a default or local fallback, so CareBridge runs locally without external API keys.
 
-**Windows (PowerShell):**
+<details>
+<summary>Backend Setup — Windows (PowerShell / CMD)</summary>
+
 ```powershell
 cd backend
 python -m venv .venv
@@ -216,7 +296,14 @@ copy .env.example .env
 uvicorn app.main:app --reload --port 8000
 ```
 
-**macOS / Linux:**
+- FastAPI runs at `http://localhost:8000` (Swagger UI at `http://localhost:8000/docs`).
+- On startup, `lifespan` creates SQLite tables and seeds synthetic demo patient `CB-001`.
+
+</details>
+
+<details>
+<summary>Backend Setup — macOS / Linux</summary>
+
 ```bash
 cd backend
 python3 -m venv .venv
@@ -226,55 +313,64 @@ cp .env.example .env
 uvicorn app.main:app --reload --port 8000
 ```
 
-Swagger API docs are served at `http://localhost:8000/docs`. On startup, `lifespan` creates SQLite tables and seeds demo patient `CB-001`.
+- FastAPI runs at `http://localhost:8000` (Swagger UI at `http://localhost:8000/docs`).
+- On startup, `lifespan` creates SQLite tables and seeds synthetic demo patient `CB-001`.
 
-### Frontend Setup (`http://localhost:3000`)
+</details>
 
-**Windows and macOS / Linux:**
+<details>
+<summary>Frontend Setup — Windows &amp; macOS / Linux</summary>
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. If the backend runs on a different host or port, create `frontend/.env.local` with:
-```env
-NEXT_PUBLIC_API_URL=http://localhost:8000
-```
+- Web app runs at `http://localhost:3000`.
+- If the backend runs on another URL, create `frontend/.env.local` with `NEXT_PUBLIC_API_URL=http://localhost:8000`.
+- Lint and production build commands:
 
-To create a production build or run lint checks:
 ```bash
 cd frontend
 npm run lint
 npm run build
 ```
 
----
+</details>
 
-## 10. Environment Variables
-
-All backend variables are read by [backend/app/config.py](backend/app/config.py) from `backend/.env`. Every variable has a default or fallback, so the app runs out of the box without editing secrets.
+<details>
+<summary>Environment Variables Reference (Backend &amp; Frontend)</summary>
 
 | Variable | Scope | Purpose | Required / Optional |
 | :--- | :--- | :--- | :--- |
-| `DATABASE_URL` | Backend | SQLAlchemy connection string (defaults to `sqlite:///.../backend/carebridge.db`; `.env.example` sets `sqlite:///./carebridge.db`) | Optional |
+| `DATABASE_URL` | Backend | SQLAlchemy DB URL (defaults to `sqlite:///.../backend/carebridge.db`; `.env.example` sets `sqlite:///./carebridge.db`) | Optional |
 | `PADDLEOCR_ACCESS_TOKEN` | Backend | Bearer token for PaddleOCR Official API | Optional (falls back to demo OCR transcripts) |
-| `PADDLEOCR_API_URL` | Backend | PaddleOCR API endpoint (default: `https://api.aistudio.baidu.com/paddleocr/v1/ocr`) | Optional |
+| `PADDLEOCR_API_URL` | Backend | PaddleOCR endpoint (default: `https://api.aistudio.baidu.com/paddleocr/v1/ocr`) | Optional |
 | `GROQ_API_KEY` | Backend | API key for Groq structured prescription extraction | Optional (falls back to rule-based parser) |
-| `GROQ_MODEL` | Backend | Groq chat model name (default: `llama-3.3-70b-versatile`) | Optional |
+| `GROQ_MODEL` | Backend | Groq chat model ID (default: `llama-3.3-70b-versatile`) | Optional |
 | `GENIFFY_API_KEY` | Backend | API key for Geniffy memory sync and deletion | Optional (falls back to in-process store) |
-| `GENIFFY_API_URL` | Backend | Geniffy base URL (default: `https://api.geniffy.ai/v1`; not listed in `.env.example`) | Optional |
-| `DEMO_PATIENT_TOKEN` | Backend | Static bearer token accepted for demo patient `CB-001` (default: `carebridge-demo-token-cb001`) | Optional |
+| `GENIFFY_API_URL` | Backend | Geniffy API base URL (default: `https://api.geniffy.ai/v1`; not in `.env.example`) | Optional |
+| `DEMO_PATIENT_TOKEN` | Backend | Static bearer token mapped to `CB-001` (default: `carebridge-demo-token-cb001`) | Optional |
 | `ALLOWED_ORIGINS` | Backend | Comma-separated CORS origins (default: `http://localhost:3000,http://127.0.0.1:3000`) | Optional |
-| `MAX_UPLOAD_SIZE_MB` | Backend | Max prescription upload size in MB (default: `10`) | Optional |
-| `UPLOAD_DIR` | Backend | Directory for stored prescription uploads (default: `backend/uploads`; not listed in `.env.example`) | Optional |
+| `MAX_UPLOAD_SIZE_MB` | Backend | Max upload size in MB (default: `10`) | Optional |
+| `UPLOAD_DIR` | Backend | Directory for stored prescription uploads (default: `backend/uploads`; not in `.env.example`) | Optional |
 | `NEXT_PUBLIC_API_URL` | Frontend | Backend base URL used by `frontend/services/api.ts` (default: `http://localhost:8000`) | Optional |
+
+</details>
+
+<p align="right"><a href="#top">Back to top</a></p>
 
 ---
 
-## 11. API Endpoints
+<a id="api"></a>
+
+## API Endpoints
 
 Protected endpoints require `Authorization: Bearer <token>` (or `X-Patient-Token`).
+
+<details>
+<summary>All 21 Backend Routes (click to expand)</summary>
 
 | Method | Path | Auth | Purpose | Source |
 | :--- | :--- | :--- | :--- | :--- |
@@ -300,68 +396,70 @@ Protected endpoints require `Authorization: Bearer <token>` (or `X-Patient-Token
 | `GET` | `/memory` | Yes | Retrieve patient contextual memory with optional `?query=` filter | [memory.py](backend/app/routes/memory.py) |
 | `DELETE` | `/memory` | Yes | Clear contextual memory (`?wipe_records=true` also deletes SQLite visits and allergies) | [memory.py](backend/app/routes/memory.py) |
 
----
+</details>
 
-## 12. Safety and Privacy
-
-- **Consent & user control:**
-  - Patients explicitly confirm OCR-extracted records before anything is written to visit history or synced to memory (`confirmed: true` required on `PUT /prescriptions/{document_id}/verify`).
-  - Clearing contextual memory via **Forget Me / Forget My History** requires a browser confirmation prompt (`window.confirm`).
-  - **Limitation:** There is currently no separate consent dialog before sending uploaded files to third-party OCR/LLM APIs when `PADDLEOCR_ACCESS_TOKEN` or `GROQ_API_KEY` are configured.
-- **Patient verification of OCR text:**
-  - Both the frontend modal (`PrescriptionVerifyModal.tsx`) and backend (`prescription_validator.py`, `prescriptions.py`) prevent unconfirmed OCR output from entering the medical record. Missing hospital names, diagnoses, prescription dates, dosages, frequencies, or `"as written"` lines are flagged as uncertain.
-- **Allergy and repeat-test alerts:**
-  - `safety.py` checks candidate medicines against active patient allergies using exact/substring matching plus a drug-class map (`Penicillin`, `Sulfa`, `NSAID`, `Cephalosporin`).
-  - Candidate tests are compared against recorded tests from the past `30` days to flag potential duplicates for review.
-- **Test data only:**
-  - The database seeds only synthetic patient **Mr. Rahman (`CB-001`)**. Do not upload real patient PHI into this buildathon prototype without proper hardening.
-- **Current limitations:**
-  - No self-service patient signup/registration endpoint (only seeded demo user `CB-001`).
-  - Passwords use unsalted SHA-256 (`auth.py`), and `DEMO_PATIENT_TOKEN` acts as a static fallback token for `CB-001`—not suitable for production deployment.
-  - `DELETE /memory?wipe_records=true` deletes visits and allergies in SQLite, but does not delete `PrescriptionDocument` rows or uploaded files from `backend/uploads/`.
-  - `_DELETED_MEMORY_PATIENTS` in `memory.py` is stored in Python process memory and resets on server restart.
-- **Not medical advice:**
-  - CareBridge organizes patient-verified records and flags potential conflicts for clinician review. It does not diagnose conditions, prescribe medicines, or replace professional medical judgment.
+<p align="right"><a href="#top">Back to top</a></p>
 
 ---
 
-## 13. Demo Mode and Fallbacks
+<a id="safety"></a>
+
+## 🛡️ Safety and Privacy
+
+- **Consent & user control:** Saving OCR-extracted records requires an explicit patient confirmation checkbox (`confirmed: true` on `PUT /prescriptions/{document_id}/verify`), and clearing memory via **Forget Me / Forget My History** triggers a browser confirmation prompt (`window.confirm`). *Limitation:* there is no separate pre-upload consent dialog before sending files to external PaddleOCR/Groq APIs when live keys are configured.
+- **Patient verification of OCR text:** Both [PrescriptionVerifyModal.tsx](frontend/components/PrescriptionVerifyModal.tsx) and [prescription_validator.py](backend/app/services/prescription_validator.py) flag missing hospital names, diagnoses, dates, dosages, frequencies, or `"as written"` text so unverified OCR output never enters visit history or memory.
+- **Allergy & repeat-test alerts:** [safety.py](backend/app/services/safety.py) checks medicines against active allergies (exact/substring match plus `Penicillin`, `Sulfa`, `NSAID`, and `Cephalosporin` synonym groups) and checks tests against records from the past `30` days.
+- **Test data only:** Seeds only synthetic patient **Mr. Rahman (`CB-001`)**. Do not upload real patient PHI to this buildathon prototype.
+- **Prototype limitations:** No self-service patient signup endpoint; passwords use unsalted SHA-256 ([auth.py](backend/app/auth.py)); `DEMO_PATIENT_TOKEN` acts as a static token for `CB-001`; `DELETE /memory?wipe_records=true` does not delete `PrescriptionDocument` rows or files in `backend/uploads/`; `_DELETED_MEMORY_PATIENTS` in [memory.py](backend/app/services/memory.py) resets on server restart.
+- **Not medical advice:** CareBridge organizes patient-verified records and surfaces alerts for clinician review. It does not diagnose conditions, recommend or change medicines, or replace medical care.
+
+<p align="right"><a href="#top">Back to top</a></p>
+
+---
+
+## Demo Mode and Fallbacks
 
 | Missing Key / Condition | Component Affected | Simulated / Fallback Behavior |
 | :--- | :--- | :--- |
-| No `PADDLEOCR_ACCESS_TOKEN` | Prescription OCR ([paddle_ocr.py](backend/app/services/paddle_ocr.py)) | `_demo_ocr_fallback` returns synthetic SSKM or Private Hospital prescription text based on filename keywords (`penicillin`/`amox`/`clash`, `diabetes`/`hba1c`, ASCII text containing `Diagnosis:`, or default viral fever text), tagged `paddleocr-demo-fallback`. |
-| No `GROQ_API_KEY` | Structured Extraction ([groq_extractor.py](backend/app/services/groq_extractor.py)) | `_rule_based_extract` parses lines with regex rules for hospital, doctor, date, diagnosis, numbered medicines, tests, allergies, and follow-up. |
-| No `GENIFFY_API_KEY` | Contextual Memory ([memory.py](backend/app/services/memory.py)) | Stores memory entries in `_LOCAL_MEMORY_STORE` (in-process Python dict synced with SQLite) and reports provider `carebridge-contextual-memory`. |
-| Backend server unreachable | Frontend API client ([api.ts](frontend/services/api.ts)) | Catches network `TypeError` and falls back to `localStorage` (`carebridge_demo_fallback_v2`) pre-populated with Mr. Rahman (`CB-001`), supporting guest/demo login, visits, safety checks, briefings, memory, and simulated OCR verification. |
+| No `PADDLEOCR_ACCESS_TOKEN` | [paddle_ocr.py](backend/app/services/paddle_ocr.py) | `_demo_ocr_fallback` returns synthetic SSKM or Private Hospital text based on filename keywords (`penicillin`/`amox`/`clash`, `diabetes`/`hba1c`, ASCII text containing `Diagnosis:`, or default viral fever text), labeled `paddleocr-demo-fallback`. |
+| No `GROQ_API_KEY` | [groq_extractor.py](backend/app/services/groq_extractor.py) | `_rule_based_extract` parses OCR text lines with deterministic regex rules. |
+| No `GENIFFY_API_KEY` | [memory.py](backend/app/services/memory.py) | Stores memory entries in `_LOCAL_MEMORY_STORE` (in-process dict synced with SQLite) with provider `carebridge-contextual-memory`. |
+| Backend unreachable | [api.ts](frontend/services/api.ts) | Catches network `TypeError` and falls back to browser `localStorage` (`carebridge_demo_fallback_v2`) seeded with `CB-001` for login, visits, safety checks, briefings, memory, and demo OCR verification. |
+
+<p align="right"><a href="#top">Back to top</a></p>
 
 ---
 
-## 14. Tests, Future Work, and Team
+<a id="team"></a>
+
+## Tests, Future Work, and Team
 
 ### Tests
-Backend integration tests live in [backend/tests/test_carebridge.py](backend/tests/test_carebridge.py) (3 test functions covering health/auth isolation, prescription upload/OCR/verification flow, and safety checks/briefing/memory deletion using isolated temporary SQLite databases).
+Backend integration tests are in [backend/tests/test_carebridge.py](backend/tests/test_carebridge.py) (3 test functions covering health/auth isolation, upload/OCR/verification, and safety checks/briefing/memory deletion with temporary SQLite databases):
 
 ```bash
 cd backend
 pytest
 ```
 
-Frontend checks (linting and build):
+Frontend lint and build:
+
 ```bash
 cd frontend
 npm run lint
 npm run build
 ```
 
-*(TODO: Add automated frontend unit/E2E tests and live-mocked HTTP tests for PaddleOCR, Groq, and Geniffy integrations.)*
+<!-- TODO: Add automated frontend unit/E2E tests and mocked HTTP tests for PaddleOCR, Groq, and Geniffy -->
 
 ### Future Work
-- Multi-patient registration, salted password hashing (e.g., `bcrypt`/`argon2`), and expiring JWT/session tokens.
-- Live Geniffy semantic query integration inside `retrieve_patient_memory` and persistent deletion flags in SQLite.
-- Explicit upload consent notice before external OCR/LLM API calls, plus deleting uploaded files on `wipe_records=true`.
-- Inline UI editing for existing visits (`PUT /visits/{visit_id}` is implemented in the backend) and Bengali localization of generated doctor briefings.
-- Expanded drug-allergy cross-reactivity rules and standardized test synonym matching.
+- Multi-patient registration, salted password hashing (`bcrypt`/`argon2`), and expiring tokens.
+- Remote Geniffy semantic query retrieval in `retrieve_patient_memory` and persistent deletion state in SQLite.
+- Explicit consent prompt prior to external OCR/LLM transmission and file cleanup on `wipe_records=true`.
+- Inline UI editing for saved visits (`PUT /visits/{visit_id}` exists on the backend) and Bengali localization for generated briefings.
 
 ### Team
-- **TODO:** Add team member names, roles, and contact/GitHub links for Studio1 Buildathon 2026.
-- **TODO:** Add screenshots or a short demo video link once recorded.
+<!-- TODO: Add Studio1 Buildathon 2026 team member names, roles, and GitHub/LinkedIn links -->
+- **TODO:** Add team member names and roles for Studio1 Buildathon 2026.
+
+<p align="right"><a href="#top">Back to top</a></p>
