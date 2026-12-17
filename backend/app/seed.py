@@ -1,20 +1,25 @@
+import logging
 from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
 from app.auth import hash_password
-from app.models import Allergy, MedicalTest, Medicine, Patient, Visit
-from app.services.memory import sync_patient_memory
+from app.config import get_settings
+from app.models import Allergy, MedicalTest, Medicine, Patient, Visit, utcnow
+from app.services.memory import MemoryServiceError, remember_allergy, remember_visit
+
+
+logger = logging.getLogger(__name__)
 
 
 def seed_demo_data(db: Session) -> None:
     """
-    Populate synthetic demo patient Mr. Rahman (CB-001) if the database is empty.
-    Matches the PRD Section 15 scenario and UI mockup cards.
+    Populate synthetic demo patient Mr. Rahman (CB-001) only when DEMO_MODE=true
+    and the database has no patients yet. Never re-adds data on server restart.
     """
-    existing = db.query(Patient).filter(Patient.patient_code == "CB-001").first()
-    if existing:
-        sync_patient_memory(db, existing.patient_id)
+    if not get_settings().demo_mode:
+        return
+    if db.query(Patient).first() is not None:
         return
 
     today = date.today()
@@ -29,21 +34,20 @@ def seed_demo_data(db: Session) -> None:
         blood_group="B+",
         preferred_language="en",
         next_follow_up_note="in 1 month",
+        consent_accepted=True,
+        consented_at=utcnow(),
     )
     db.add(patient)
     db.flush()
 
-    # Allergy: Penicillin
-    db.add(
-        Allergy(
-            patient_id=patient.patient_id,
-            allergy_name="Penicillin",
-            severity="High",
-            status="active",
-        )
+    allergy = Allergy(
+        patient_id=patient.patient_id,
+        allergy_name="Penicillin",
+        severity="High",
+        status="active",
     )
+    db.add(allergy)
 
-    # Visit 1 (Latest - 2 weeks ago): SSKM Hospital - Viral Fever / Paracetamol + HbA1c recent test
     v1 = Visit(
         patient_id=patient.patient_id,
         hospital_name="SSKM Hospital",
@@ -84,7 +88,6 @@ def seed_demo_data(db: Session) -> None:
         )
     )
 
-    # Visit 2: NRS Medical College - Hypertension / Amlodipine
     v2 = Visit(
         patient_id=patient.patient_id,
         hospital_name="NRS Medical College",
@@ -106,7 +109,6 @@ def seed_demo_data(db: Session) -> None:
         )
     )
 
-    # Visit 3: Private Hospital - Diabetes Checkup / Metformin, Atorvastatin + HbA1c, Lipid Profile
     v3 = Visit(
         patient_id=patient.patient_id,
         hospital_name="Private Hospital",
@@ -156,7 +158,6 @@ def seed_demo_data(db: Session) -> None:
         )
     )
 
-    # Visit 4 (Earlier baseline visit so Total Visits = 4 as shown in UI mockup)
     v4 = Visit(
         patient_id=patient.patient_id,
         hospital_name="Medical College Kolkata",
@@ -178,4 +179,14 @@ def seed_demo_data(db: Session) -> None:
     )
 
     db.commit()
-    sync_patient_memory(db, patient.patient_id)
+    db.refresh(allergy)
+    for visit in (v1, v2, v3, v4):
+        db.refresh(visit)
+
+    if get_settings().has_geniffy_key():
+        try:
+            remember_allergy(patient.patient_id, allergy)
+            for visit in (v1, v2, v3, v4):
+                remember_visit(patient.patient_id, visit)
+        except MemoryServiceError as exc:
+            logger.warning("Initial seed Geniffy sync skipped: %s", exc)

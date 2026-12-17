@@ -15,7 +15,13 @@ from app.schemas import (
     VisitOut,
     VisitUpdateRequest,
 )
-from app.services.memory import sync_patient_memory
+from app.services.memory import (
+    MemoryServiceError,
+    delete_visit_memory,
+    remember_allergy,
+    remember_visit,
+    update_visit_memory,
+)
 from app.services.safety import run_safety_checks
 from app.services.summary import generate_doctor_briefing
 
@@ -74,6 +80,7 @@ def create_visit(
             )
         )
 
+    created_allergies: List[Allergy] = []
     for allergy_name in payload.allergies:
         clean = allergy_name.strip()
         if not clean:
@@ -87,18 +94,27 @@ def create_visit(
             .first()
         )
         if not exists:
-            db.add(
-                Allergy(
-                    patient_id=current_patient.patient_id,
-                    allergy_name=clean,
-                    severity="High",
-                    status="active",
-                )
+            allergy = Allergy(
+                patient_id=current_patient.patient_id,
+                allergy_name=clean,
+                severity="High",
+                status="active",
             )
+            db.add(allergy)
+            created_allergies.append(allergy)
 
     db.commit()
     db.refresh(visit)
-    sync_patient_memory(db, current_patient.patient_id)
+    for allergy in created_allergies:
+        db.refresh(allergy)
+
+    try:
+        remember_visit(current_patient.patient_id, visit, payload.allergies)
+        for allergy in created_allergies:
+            remember_allergy(current_patient.patient_id, allergy)
+    except MemoryServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
     return visit
 
 
@@ -121,7 +137,10 @@ def create_doctor_briefing(
     current_patient: Patient = Depends(get_current_patient),
     db: Session = Depends(get_db),
 ):
-    return generate_doctor_briefing(db, current_patient, payload.reason_for_visit)
+    try:
+        return generate_doctor_briefing(db, current_patient, payload.reason_for_visit)
+    except MemoryServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
 @router.post("/safety-check", response_model=SafetyCheckResponse)
@@ -155,6 +174,8 @@ def update_visit(
     db: Session = Depends(get_db),
 ):
     visit = _get_owned_visit(db, visit_id, current_patient.patient_id)
+    old_medicines = [m.medicine_name for m in visit.medicines]
+
     updates = payload.model_dump(exclude_unset=True, exclude={"medicines", "tests"})
     for field, val in updates.items():
         setattr(visit, field, val)
@@ -188,7 +209,15 @@ def update_visit(
 
     db.commit()
     db.refresh(visit)
-    sync_patient_memory(db, current_patient.patient_id)
+
+    new_med_names = {m.medicine_name.strip().lower() for m in visit.medicines}
+    removed_medicines = [m for m in old_medicines if m.strip().lower() not in new_med_names]
+
+    try:
+        update_visit_memory(current_patient.patient_id, visit, removed_medicines)
+    except MemoryServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
     return visit
 
 
@@ -199,7 +228,22 @@ def delete_visit(
     db: Session = Depends(get_db),
 ):
     visit = _get_owned_visit(db, visit_id, current_patient.patient_id)
+    visit_date_str = visit.visit_date.isoformat()
+    hospital_name = visit.hospital_name
+    old_medicines = [m.medicine_name for m in visit.medicines]
+
     db.delete(visit)
     db.commit()
-    sync_patient_memory(db, current_patient.patient_id)
+
+    try:
+        delete_visit_memory(
+            current_patient.patient_id,
+            visit_id,
+            visit_date_str,
+            hospital_name,
+            old_medicines,
+        )
+    except MemoryServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
     return None

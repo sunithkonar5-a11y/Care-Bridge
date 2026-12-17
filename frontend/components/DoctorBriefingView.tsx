@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
+  Brain,
   ClipboardList,
   Download,
   RefreshCw,
@@ -22,12 +23,17 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
   const [reason, setReason] = useState("Fever again");
   const [briefing, setBriefing] = useState<DoctorBriefing | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadBriefing = async (queryText?: string) => {
     setLoading(true);
+    setError(null);
     try {
       const data = await fetchDoctorBriefing(queryText);
       setBriefing(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate doctor briefing.");
+      setBriefing(null);
     } finally {
       setLoading(false);
     }
@@ -82,7 +88,7 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
           </button>
         </div>
 
-        {/* Context Input (PRD Section 15: "Fever again" triggers contextual memory retrieval) */}
+        {/* Context Input */}
         <div className="mb-4 flex gap-2 no-print">
           <input
             type="text"
@@ -102,6 +108,16 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
           </button>
         </div>
 
+        {error && (
+          <div className="mb-4 rounded-xl bg-[#fef2f2] border border-[#fecaca] p-4 flex items-start gap-2.5 text-xs text-[#991b1b]">
+            <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Briefing Error</p>
+              <p className="mt-0.5">{error}</p>
+            </div>
+          </div>
+        )}
+
         {briefing && (
           <div className="rounded-2xl border border-[#dce7f7] bg-[#f8fbff] overflow-hidden">
             {/* Patient Summary Header */}
@@ -119,6 +135,16 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
                   {briefing.patient_code}
                 </p>
               </div>
+            </div>
+
+            {/* <100-word Clinical Briefing Summary */}
+            <div className="p-4 bg-white border-b border-[#e3ebf6]">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#1a56db] mb-1.5">
+                {t(lang, "clinicalBriefingSummary")}
+              </p>
+              <p className="text-sm text-[#16243d] leading-relaxed font-medium">
+                {briefing.summary_text}
+              </p>
             </div>
 
             {/* Two-Column Medical History & Recent Visit */}
@@ -160,7 +186,24 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
               </div>
             </div>
 
-            {/* Red Allergy Alert Banner */}
+            {/* Recalled Geniffy Memory Notes */}
+            {briefing.memory_highlights.length > 0 && (
+              <div className="px-4 pb-4 bg-white">
+                <div className="rounded-xl bg-[#f8fbff] border border-[#e3ebf6] p-3.5">
+                  <p className="text-xs font-bold text-[#16243d] mb-1.5 flex items-center gap-1.5">
+                    <Brain className="w-3.5 h-3.5 text-[#1a56db]" />
+                    <span>{t(lang, "recalledMemoryNotes")}</span>
+                  </p>
+                  <ul className="space-y-1 text-xs text-[#475569]">
+                    {briefing.memory_highlights.map((note, idx) => (
+                      <li key={idx}>• {note}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {/* Clash-Only Red Allergy Alert Banner */}
             {briefing.allergy_alert_banner && (
               <div className="px-4 pb-4 bg-white">
                 <div className="rounded-xl bg-[#fef2f2] border border-[#fecaca] p-3.5 flex items-start gap-2.5">

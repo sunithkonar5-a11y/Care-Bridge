@@ -1,26 +1,32 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { AlertTriangle, X } from "lucide-react";
 import { AddVisitView } from "@/components/AddVisitView";
 import { AlertsMemoryPanel } from "@/components/AlertsMemoryPanel";
 import { AppShell } from "@/components/AppShell";
 import { DashboardView } from "@/components/DashboardView";
 import { DoctorBriefingView } from "@/components/DoctorBriefingView";
 import { LoginView } from "@/components/LoginView";
+import { MemoryView } from "@/components/MemoryView";
 import { PrescriptionVerifyModal } from "@/components/PrescriptionVerifyModal";
 import { ProfileSettingsView } from "@/components/ProfileSettingsView";
 import { VisitHistoryView } from "@/components/VisitHistoryView";
 import {
+  RegisterPayload,
+  checkSafety,
   clearToken,
   deleteVisit,
+  fetchHealth,
   fetchMemory,
   fetchProfile,
   fetchVisits,
+  forgetMeAccount,
   forgetMemory,
   getStoredToken,
   loginAsGuest,
   loginWithPhone,
+  registerPatient,
   updateProfile,
 } from "@/services/api";
 import {
@@ -29,11 +35,13 @@ import {
   MemoryEntry,
   PatientProfile,
   PrescriptionDocument,
+  SafetyAlert,
   Visit,
 } from "@/types/carebridge";
 
 export default function CareBridgeAppPage() {
   const [lang, setLang] = useState<Language>("en");
+  const [demoMode, setDemoMode] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [booting, setBooting] = useState(true);
   const [screen, setScreen] = useState<AppScreen>("dashboard");
@@ -41,10 +49,13 @@ export default function CareBridgeAppPage() {
   const [patient, setPatient] = useState<PatientProfile | null>(null);
   const [visits, setVisits] = useState<Visit[]>([]);
   const [memoryItems, setMemoryItems] = useState<MemoryEntry[]>([]);
+  const [memoryError, setMemoryError] = useState<string | null>(null);
+  const [safetyAlerts, setSafetyAlerts] = useState<SafetyAlert[]>([]);
 
   const [pendingDoc, setPendingDoc] = useState<PrescriptionDocument | null>(null);
   const [alertsDrawerOpen, setAlertsDrawerOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -52,20 +63,49 @@ export default function CareBridgeAppPage() {
   };
 
   const loadWorkspaceData = useCallback(async () => {
-    const [profileRes, visitsRes, memoryRes] = await Promise.all([
+    setErrorBanner(null);
+    const [profileRes, visitsRes] = await Promise.all([
       fetchProfile(),
       fetchVisits(),
-      fetchMemory(),
     ]);
     setPatient(profileRes);
     setVisits(visitsRes);
-    setMemoryItems(memoryRes.items);
     if (profileRes.preferred_language === "bn" || profileRes.preferred_language === "en") {
       setLang(profileRes.preferred_language);
+    }
+
+    // Load Geniffy memory separately so a memory service error surfaces clearly without blocking SQLite records
+    try {
+      const memoryRes = await fetchMemory();
+      setMemoryItems(memoryRes.items);
+      setMemoryError(null);
+    } catch (err) {
+      setMemoryItems([]);
+      setMemoryError(err instanceof Error ? err.message : "Failed to load Geniffy memory.");
+    }
+
+    // Compute real rule-based safety alerts across recorded medicines/tests
+    const allMeds = visitsRes.flatMap((v) => v.medicines.map((m) => m.medicine_name));
+    const latestTests = visitsRes[0]?.tests.map((test) => test.test_name) ?? [];
+    if (allMeds.length > 0 || latestTests.length > 0) {
+      try {
+        const safetyRes = await checkSafety(allMeds, latestTests);
+        // Only treat repeat tests when an ordered test matches an older completed test
+        const clashOnly = safetyRes.alerts.filter((a) => a.alert_type === "allergy_clash");
+        setSafetyAlerts(clashOnly);
+      } catch {
+        setSafetyAlerts([]);
+      }
+    } else {
+      setSafetyAlerts([]);
     }
   }, []);
 
   useEffect(() => {
+    fetchHealth()
+      .then((h) => setDemoMode(Boolean(h.demo_mode)))
+      .catch(() => setDemoMode(false));
+
     const token = getStoredToken();
     if (!token) {
       setBooting(false);
@@ -73,15 +113,23 @@ export default function CareBridgeAppPage() {
     }
     loadWorkspaceData()
       .then(() => setAuthenticated(true))
-      .catch(() => {
+      .catch((err) => {
         clearToken();
         setAuthenticated(false);
+        setErrorBanner(err instanceof Error ? err.message : "Session expired.");
       })
       .finally(() => setBooting(false));
   }, [loadWorkspaceData]);
 
   const handleLogin = async (phone: string, password: string) => {
     await loginWithPhone(phone, password);
+    await loadWorkspaceData();
+    setAuthenticated(true);
+    setScreen("dashboard");
+  };
+
+  const handleRegister = async (payload: RegisterPayload) => {
+    await registerPatient(payload);
     await loadWorkspaceData();
     setAuthenticated(true);
     setScreen("dashboard");
@@ -100,24 +148,51 @@ export default function CareBridgeAppPage() {
     if (authenticated) {
       try {
         await updateProfile({ preferred_language: next });
-      } catch {
-        // ignore if offline
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : "Could not save language preference.");
       }
     }
   };
 
-  const handleForgetHistory = async () => {
+  const handleClearMemoryOnly = async () => {
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        "Forget your CareBridge contextual memory? (You can still keep or wipe records.)"
+        "Delete your Geniffy memory space? Your SQLite visit records will remain intact."
       )
     ) {
       return;
     }
-    await forgetMemory(false);
-    await loadWorkspaceData();
-    showToast("Contextual memory cleared from CareBridge & Geniffy.");
+    try {
+      await forgetMemory(false);
+      await loadWorkspaceData();
+      showToast("Geniffy memory space cleared.");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to clear Geniffy memory.");
+    }
+  };
+
+  const handleForgetMeCompletely = async () => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        "Permanently delete your CareBridge account, Geniffy memory, visits, allergies, prescriptions, and sessions?"
+      )
+    ) {
+      return;
+    }
+    try {
+      await forgetMeAccount();
+      setAuthenticated(false);
+      setPatient(null);
+      setVisits([]);
+      setMemoryItems([]);
+      setSafetyAlerts([]);
+      setScreen("dashboard");
+      showToast("Account and all medical records permanently forgotten.");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Forget Me failed.");
+    }
   };
 
   const handleLogout = () => {
@@ -125,6 +200,8 @@ export default function CareBridgeAppPage() {
     setAuthenticated(false);
     setPatient(null);
     setVisits([]);
+    setMemoryItems([]);
+    setSafetyAlerts([]);
     setScreen("dashboard");
   };
 
@@ -140,14 +217,16 @@ export default function CareBridgeAppPage() {
     return (
       <LoginView
         lang={lang}
+        demoMode={demoMode}
         onToggleLang={handleToggleLang}
         onLogin={handleLogin}
+        onRegister={handleRegister}
         onGuestLogin={handleGuestLogin}
       />
     );
   }
 
-  const activeAlertCount = patient.allergies.filter((a) => a.status === "active").length;
+  const activeAlertCount = safetyAlerts.length;
 
   return (
     <AppShell
@@ -156,11 +235,27 @@ export default function CareBridgeAppPage() {
       activeScreen={screen}
       onNavigate={setScreen}
       patient={patient}
-      onForgetMe={handleForgetHistory}
+      onForgetMe={handleForgetMeCompletely}
       onLogout={handleLogout}
       onOpenAlertsDrawer={() => setAlertsDrawerOpen(true)}
       alertCount={activeAlertCount}
     >
+      {errorBanner && (
+        <div className="mb-4 rounded-xl bg-[#fef2f2] border border-[#fecaca] px-4 py-3 text-xs font-semibold text-[#991b1b] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0" />
+            <span>{errorBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorBanner(null)}
+            className="text-[#991b1b] hover:underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {toast && (
         <div className="mb-4 rounded-xl bg-[#16243d] text-white px-4 py-2.5 text-xs font-semibold shadow-md">
           {toast}
@@ -169,7 +264,7 @@ export default function CareBridgeAppPage() {
 
       {/* Main Grid: Active View + Right Alerts & Memory Panel on xl screens */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <div className={screen === "dashboard" ? "xl:col-span-9" : "xl:col-span-9"}>
+        <div className="xl:col-span-9">
           {screen === "dashboard" && (
             <DashboardView
               lang={lang}
@@ -201,9 +296,15 @@ export default function CareBridgeAppPage() {
               visits={visits}
               onAddVisit={() => setScreen("add-visit")}
               onDeleteVisit={async (id) => {
-                await deleteVisit(id);
-                await loadWorkspaceData();
-                showToast("Visit deleted and memory synchronized.");
+                try {
+                  await deleteVisit(id);
+                  await loadWorkspaceData();
+                  showToast("Visit deleted and memory synchronized.");
+                } catch (err) {
+                  setErrorBanner(
+                    err instanceof Error ? err.message : "Failed to delete visit."
+                  );
+                }
               }}
             />
           )}
@@ -215,6 +316,15 @@ export default function CareBridgeAppPage() {
             />
           )}
 
+          {screen === "memory" && (
+            <MemoryView
+              lang={lang}
+              onBack={() => setScreen("dashboard")}
+              onClearMemoryOnly={handleClearMemoryOnly}
+              onForgetMeCompletely={handleForgetMeCompletely}
+            />
+          )}
+
           {(screen === "profile" || screen === "settings") && (
             <ProfileSettingsView
               lang={lang}
@@ -222,19 +332,20 @@ export default function CareBridgeAppPage() {
               patient={patient}
               onToggleLang={handleToggleLang}
               onRefresh={loadWorkspaceData}
-              onForgetMe={handleForgetHistory}
+              onForgetMe={handleForgetMeCompletely}
             />
           )}
         </div>
 
-        {/* Desktop Right-Hand Alerts & Memory Panel (matches UI mockup) */}
+        {/* Desktop Right-Hand Alerts & Memory Panel */}
         <div className="hidden xl:block xl:col-span-3 sticky top-20 no-print">
           <AlertsMemoryPanel
             lang={lang}
-            patient={patient}
-            visits={visits}
             memoryItems={memoryItems}
-            onForgetHistory={handleForgetHistory}
+            memoryError={memoryError}
+            safetyAlerts={safetyAlerts}
+            onOpenMemoryView={() => setScreen("memory")}
+            onForgetHistory={handleClearMemoryOnly}
           />
         </div>
       </div>
@@ -255,10 +366,14 @@ export default function CareBridgeAppPage() {
             <div className="flex-1 overflow-y-auto">
               <AlertsMemoryPanel
                 lang={lang}
-                patient={patient}
-                visits={visits}
                 memoryItems={memoryItems}
-                onForgetHistory={handleForgetHistory}
+                memoryError={memoryError}
+                safetyAlerts={safetyAlerts}
+                onOpenMemoryView={() => {
+                  setAlertsDrawerOpen(false);
+                  setScreen("memory");
+                }}
+                onForgetHistory={handleClearMemoryOnly}
               />
             </div>
           </div>

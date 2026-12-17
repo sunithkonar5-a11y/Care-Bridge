@@ -15,11 +15,10 @@ class Settings(BaseSettings):
     app_version: str = "2.0.0"
     database_url: str = f"sqlite:///{(BASE_DIR / 'carebridge.db').as_posix()}"
     paddleocr_access_token: str = ""
-    paddleocr_api_url: str = "https://api.aistudio.baidu.com/paddleocr/v1/ocr"
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
     geniffy_api_key: str = ""
-    geniffy_api_url: str = "https://api.geniffy.ai/v1"
+    demo_mode: bool = False
     demo_patient_token: str = "carebridge-demo-token-cb001"
     allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     max_upload_size_mb: int = 10

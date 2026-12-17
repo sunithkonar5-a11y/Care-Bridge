@@ -8,7 +8,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class LoginRequest(BaseModel):
     phone: str = Field(..., min_length=3, max_length=32)
-    password: str = Field(..., min_length=1, max_length=128)
+    password: str = Field(..., min_length=1, max_length=72)
+
+
+class RegisterRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    phone: str = Field(..., min_length=6, max_length=32)
+    password: str = Field(..., min_length=6, max_length=72)
+    date_of_birth: Optional[date] = None
+    blood_group: Optional[str] = Field(default=None, max_length=16)
+    preferred_language: Literal["en", "bn"] = "en"
+    consent_accepted: bool
 
 
 class AuthResponse(BaseModel):
@@ -39,6 +49,8 @@ class PatientProfileOut(BaseModel):
     blood_group: Optional[str] = None
     preferred_language: str = "en"
     next_follow_up_note: Optional[str] = None
+    consent_accepted: bool = False
+    consented_at: Optional[datetime] = None
     allergies: List[AllergyOut] = []
     created_at: datetime
 

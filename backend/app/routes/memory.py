@@ -1,13 +1,14 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_patient
 from app.database import get_db
 from app.models import Patient
+from app.routes.patients import forget_patient_completely
 from app.schemas import MemoryResponse
-from app.services.memory import delete_patient_memory, retrieve_patient_memory
+from app.services.memory import MemoryServiceError, forget, list_memories
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
@@ -16,23 +17,31 @@ router = APIRouter(prefix="/memory", tags=["memory"])
 def get_memory(
     query: Optional[str] = Query(default=None, description="Context query, e.g. 'Fever again'"),
     current_patient: Patient = Depends(get_current_patient),
-    db: Session = Depends(get_db),
 ):
-    return retrieve_patient_memory(db, current_patient.patient_id, query=query)
+    try:
+        return list_memories(current_patient.patient_id, query=query)
+    except MemoryServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
 @router.delete("")
 def forget_memory(
     wipe_records: bool = Query(
         default=False,
-        description="When true, also deletes stored SQLite visit and allergy records ('Forget Me').",
+        description="When true, executes full 'Forget Me' across Geniffy, files, sessions, and patient records.",
     ),
     current_patient: Patient = Depends(get_current_patient),
     db: Session = Depends(get_db),
 ):
-    removed = delete_patient_memory(db, current_patient.patient_id, wipe_records=wipe_records)
+    try:
+        if wipe_records:
+            forget_patient_completely(db, current_patient)
+        else:
+            forget(current_patient.patient_id)
+    except MemoryServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
     return {
         "status": "deleted",
-        "memories_removed": removed,
         "records_wiped": wipe_records,
     }

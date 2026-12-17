@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import {
   Bell,
+  Brain,
   CalendarDays,
   ClipboardList,
   Home,
@@ -180,6 +181,17 @@ export function AppShell({
           <button
             type="button"
             onClick={() => {
+              onNavigate("memory");
+              setMobileMenuOpen(false);
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-[#16243d] hover:bg-[#f4f7fc]"
+          >
+            <Brain className="w-4 h-4" />
+            <span>{t(lang, "sideMemory")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               onNavigate("settings");
               setMobileMenuOpen(false);
             }}
@@ -224,6 +236,12 @@ export function AppShell({
               label={t(lang, "sideVisitHistory")}
               active={activeScreen === "visits" || activeScreen === "briefing"}
               onClick={() => onNavigate("visits")}
+            />
+            <SidebarItem
+              icon={<Brain className="w-4 h-4" />}
+              label={t(lang, "sideMemory")}
+              active={activeScreen === "memory"}
+              onClick={() => onNavigate("memory")}
             />
             <SidebarItem
               icon={<User className="w-4 h-4" />}

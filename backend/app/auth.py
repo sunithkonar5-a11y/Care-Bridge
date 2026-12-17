@@ -1,8 +1,8 @@
-import hashlib
 import secrets
 from datetime import date
 from typing import Optional
 
+import bcrypt
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -12,11 +12,16 @@ from app.models import AuthSession, Patient
 
 
 def hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+    pw_bytes = password.encode("utf-8")[:72]
+    return bcrypt.hashpw(pw_bytes, bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return secrets.compare_digest(hash_password(password), password_hash)
+    try:
+        pw_bytes = password.encode("utf-8")[:72]
+        return bcrypt.checkpw(pw_bytes, password_hash.encode("utf-8"))
+    except (ValueError, TypeError):
+        return False
 
 
 def compute_age(dob: Optional[date]) -> Optional[int]:
@@ -42,6 +47,7 @@ def get_current_patient(
     """
     Resolve the authenticated patient solely from the session token.
     Never accepts an arbitrary patient_id from the frontend.
+    Demo token authentication is permitted only when DEMO_MODE=true.
     """
     settings = get_settings()
     token: Optional[str] = None
@@ -63,8 +69,7 @@ def get_current_patient(
         if patient:
             return patient
 
-    # Support configured local DEMO_PATIENT_TOKEN for synthetic demo flow
-    if secrets.compare_digest(token, settings.demo_patient_token):
+    if settings.demo_mode and secrets.compare_digest(token, settings.demo_patient_token):
         demo_patient = db.query(Patient).filter(Patient.patient_code == "CB-001").first()
         if demo_patient:
             return demo_patient
