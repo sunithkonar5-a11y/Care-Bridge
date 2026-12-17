@@ -1,6 +1,10 @@
 import {
+  DiscoveredHospital,
   DoctorBriefing,
   HealthStatus,
+  HospitalCatalogRecord,
+  HospitalCitiesResponse,
+  HospitalDiscoveryResponse,
   Language,
   LoginChallengeResponse,
   MedicalTest,
@@ -198,6 +202,16 @@ export async function fetchVisits(): Promise<Visit[]> {
 }
 
 export async function createVisit(payload: {
+  hospital_id?: number;
+  selected_hospital?: {
+    provider: string;
+    provider_place_id: string;
+    name: string;
+    facility_type: "hospital" | "clinic";
+    address?: string | null;
+    city?: string | null;
+    state?: string | null;
+  };
   hospital_name: string;
   doctor_name?: string;
   visit_date: string;
@@ -211,6 +225,58 @@ export async function createVisit(payload: {
   return apiFetch<Visit>("/visits", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+// --- Hospital Directory API (Centralized Demo Dataset) ---
+
+export async function fetchHospitalCities(state?: string): Promise<HospitalCitiesResponse> {
+  const qs = state ? `?state=${encodeURIComponent(state)}` : "";
+  return apiFetch<HospitalCitiesResponse>(`/api/hospitals/cities${qs}`);
+}
+
+export async function fetchHospitalsByCity(params: {
+  city: string;
+  state: string;
+  query?: string;
+}): Promise<HospitalDiscoveryResponse> {
+  const qs = new URLSearchParams({
+    city: params.city,
+    state: params.state,
+  });
+  if (params.query?.trim()) {
+    qs.set("query", params.query.trim());
+  }
+  return apiFetch<HospitalDiscoveryResponse>(`/api/hospitals?${qs.toString()}`);
+}
+
+export async function searchHospitalsByName(params: {
+  query: string;
+  city: string;
+  state: string;
+}): Promise<HospitalDiscoveryResponse> {
+  const qs = new URLSearchParams({
+    query: params.query,
+    city: params.city,
+    state: params.state,
+  });
+  return apiFetch<HospitalDiscoveryResponse>(`/api/hospitals/search?${qs.toString()}`);
+}
+
+export async function selectHospitalRecord(
+  hospital: DiscoveredHospital
+): Promise<HospitalCatalogRecord> {
+  return apiFetch<HospitalCatalogRecord>("/api/hospitals/select", {
+    method: "POST",
+    body: JSON.stringify({
+      provider: hospital.provider,
+      provider_place_id: hospital.provider_place_id,
+      name: hospital.hospital_name || hospital.name,
+      facility_type: hospital.facility_type,
+      address: hospital.locality ?? null,
+      city: hospital.city ?? null,
+      state: hospital.state ?? null,
+    }),
   });
 }
 

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import {
   Bell,
   Brain,
+  Building2,
   CalendarDays,
   ClipboardList,
   Home,
@@ -82,6 +83,18 @@ export function AppShell({
           >
             <Home className="w-4 h-4" />
             <span>{t(lang, "navDashboard")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate("hospitals")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
+              activeScreen === "hospitals"
+                ? "bg-[#eef4ff] text-[#1a56db]"
+                : "text-[#4a5c78] hover:bg-[#f4f7fc]"
+            }`}
+          >
+            <Building2 className="w-4 h-4" />
+            <span>{t(lang, "navHospitals")}</span>
           </button>
           <button
             type="button"
@@ -170,6 +183,17 @@ export function AppShell({
           <button
             type="button"
             onClick={() => {
+              onNavigate("hospitals");
+              setMobileMenuOpen(false);
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-[#16243d] hover:bg-[#f4f7fc]"
+          >
+            <Building2 className="w-4 h-4" />
+            <span>{t(lang, "sideHospitals")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               onNavigate("briefing");
               setMobileMenuOpen(false);
             }}
@@ -232,6 +256,12 @@ export function AppShell({
               onClick={() => onNavigate("add-visit")}
             />
             <SidebarItem
+              icon={<Building2 className="w-4 h-4" />}
+              label={t(lang, "sideHospitals")}
+              active={activeScreen === "hospitals"}
+              onClick={() => onNavigate("hospitals")}
+            />
+            <SidebarItem
               icon={<ClipboardList className="w-4 h-4" />}
               label={t(lang, "sideVisitHistory")}
               active={activeScreen === "visits" || activeScreen === "briefing"}
@@ -292,6 +322,16 @@ export function AppShell({
         >
           <Home className="w-5 h-5" />
           <span>{t(lang, "navHome")}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate("hospitals")}
+          className={`flex flex-col items-center gap-1 text-xs font-semibold ${
+            activeScreen === "hospitals" ? "text-[#1a56db]" : "text-[#64748b]"
+          }`}
+        >
+          <Building2 className="w-5 h-5" />
+          <span>{t(lang, "navHospitals")}</span>
         </button>
         <button
           type="button"

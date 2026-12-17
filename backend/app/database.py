@@ -39,6 +39,19 @@ def migrate_database(target_engine=None) -> None:
                 text("ALTER TABLE patients ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 0")
             )
 
+    if inspector.has_table("visits"):
+        visit_cols = {col["name"] for col in inspector.get_columns("visits")}
+        with eng.begin() as conn:
+            if "hospital_id" not in visit_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE visits ADD COLUMN hospital_id INTEGER REFERENCES hospitals(id) ON DELETE SET NULL"
+                    )
+                )
+                conn.execute(
+                    text("CREATE INDEX IF NOT EXISTS ix_visits_hospital_id ON visits (hospital_id)")
+                )
+
 
 def get_db() -> Generator:
     """Provide a database session per request."""

@@ -20,6 +20,7 @@ from app.config import get_settings
 from app.main import create_app
 import app.services.email_service as email_mod
 import app.services.groq_extractor as groq_mod
+import app.services.hospital_provider as hospital_mod
 import app.services.memory as memory_mod
 import app.services.paddle_ocr as paddle_ocr_mod
 import app.services.rate_limit as rate_limit_mod
@@ -52,6 +53,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("RATE_LIMIT_MAX_REQUESTS", "10")
     get_settings.cache_clear()
     rate_limit_mod.reset_rate_limits()
+    hospital_mod.clear_hospital_cache()
 
     sent_emails = []
     brevo_state = {"mode": "ok"}
@@ -929,3 +931,266 @@ def test_forget_me_deletes_geniffy_files_records_sessions_and_patient(client: Te
         ).status_code
         == 401
     )
+
+
+def test_demo_hospital_dataset_all_wb_cities_filter_manual_and_visit_flow(
+    client: TestClient, monkeypatch
+):
+    from app.models import Hospital, Visit
+    from app.services.hospital_dataset import DEMO_HOSPITALS
+
+    auth_data = _register_and_verify(
+        client,
+        name="Dataset Patient",
+        phone="01977889900",
+        email="dataset@example.com",
+        password="datasetpass1",
+    )
+    patient_id = auth_data["patient"]["patient_id"]
+    headers = {"Authorization": f"Bearer {auth_data['access_token']}"}
+
+    # Ensure no external HTTP calls can happen inside hospital discovery or visit/hospital selection
+    import app.services.hospital_provider as hospital_provider_mod
+    import app.routes.hospitals as hospitals_route_mod
+
+    assert not hasattr(hospital_provider_mod, "httpx")
+    assert not hasattr(hospitals_route_mod, "httpx")
+
+    def _forbid_external_http(*args, **kwargs):
+        raise AssertionError("Hospital dataset endpoints must not perform external HTTP requests")
+
+    monkeypatch.setattr(httpx.Client, "get", _forbid_external_http, raising=False)
+    monkeypatch.setattr(httpx.Client, "post", _forbid_external_http, raising=False)
+
+    # 1. Authentication still required on hospital endpoints
+    assert client.get("/api/hospitals/cities").status_code == 401
+
+    # 2. Global dataset invariants: unique hospital_id, non-blank names, valid types
+    ids = [h.hospital_id for h in DEMO_HOSPITALS]
+    assert len(ids) == len(set(ids))
+    assert all(h.hospital_name.strip() == h.hospital_name and h.hospital_name for h in DEMO_HOSPITALS)
+
+    # 3. West Bengal supported cities check
+    cities_res = client.get("/api/hospitals/cities", headers=headers)
+    assert cities_res.status_code == 200
+    state_map = {g["state"]: g["cities"] for g in cities_res.json()["states"]}
+    assert "West Bengal" in state_map
+    assert set(["Durgapur", "Kalyani", "Kolkata", "Siliguri"]).issubset(set(state_map["West Bengal"]))
+    # Curated extra prototype cities also present without adding every state/city
+    assert "New Delhi" in state_map.get("Delhi", [])
+    assert "Mumbai" in state_map.get("Maharashtra", [])
+    assert "Bengaluru" in state_map.get("Karnataka", [])
+    assert "Chennai" in state_map.get("Tamil Nadu", [])
+    assert "Hyderabad" in state_map.get("Telangana", [])
+
+    # 4. Verify each of the 4 West Bengal cities: alphabetical ordering, expected entries, localities
+    for wb_city, min_count, required_names in [
+        (
+            "Kolkata",
+            29,
+            [
+                "Apollo Multispeciality Hospitals",
+                "IPGME&R and SSKM Hospital",
+                "Medical College and Hospital, Kolkata",
+                "NRS Medical College and Hospital",
+                "R.G. Kar Medical College and Hospital",
+                "Calcutta National Medical College and Hospital",
+                "Chittaranjan National Cancer Institute",
+                "Narayana RN Tagore Hospital",
+                "Kothari Medical Centre",
+            ],
+        ),
+        (
+            "Kalyani",
+            9,
+            [
+                "All India Institute of Medical Sciences (AIIMS), Kalyani",
+                "College of Medicine & JNM Hospital",
+                "Gandhi Memorial Hospital",
+                "ESI Hospital, Kalyani",
+                "SNR Carnival Hospital",
+            ],
+        ),
+        (
+            "Durgapur",
+            8,
+            [
+                "The Mission Hospital",
+                "Healthworld Hospitals",
+                "IQ City Medical College Hospital",
+                "Gouri Devi Institute of Medical Sciences & Hospital",
+                "Durgapur Steel Plant Main Hospital",
+                "Sanaka Hospital (Shri Ramkrishna Institute of Medical Sciences)",
+                "Durgapur Sub-Divisional Hospital",
+            ],
+        ),
+        (
+            "Siliguri",
+            6,
+            [
+                "Neotia Getwel Multispecialty Hospital",
+                "Manipal Hospitals, Siliguri",
+                "Desun Hospital, Siliguri",
+                "North Bengal Medical College & Hospital",
+                "North Bengal Neuro Centre",
+                "Siliguri District Hospital",
+            ],
+        ),
+    ]:
+        res = client.get(
+            "/api/hospitals",
+            params={"state": "West Bengal", "city": wb_city},
+            headers=headers,
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["total"] >= min_count
+        returned_names = [h["hospital_name"] for h in body["hospitals"]]
+        assert returned_names == sorted(returned_names, key=str.lower)
+        for req_name in required_names:
+            assert req_name in returned_names
+
+    # Verify critical localities preserved for outer-city hospitals
+    slg_items = client.get(
+        "/api/hospitals",
+        params={"state": "West Bengal", "city": "Siliguri"},
+        headers=headers,
+    ).json()["hospitals"]
+    nbmc = next(h for h in slg_items if h["hospital_name"] == "North Bengal Medical College & Hospital")
+    assert nbmc["locality"] == "Sushrutanagar, near Siliguri"
+    assert nbmc["hospital_type"] == "government"
+
+    dgp_items = client.get(
+        "/api/hospitals",
+        params={"state": "West Bengal", "city": "Durgapur"},
+        headers=headers,
+    ).json()["hospitals"]
+    gouri = next(
+        h for h in dgp_items if h["hospital_name"] == "Gouri Devi Institute of Medical Sciences & Hospital"
+    )
+    sanaka = next(h for h in dgp_items if h["hospital_name"].startswith("Sanaka Hospital"))
+    assert gouri["locality"] == "Rajbandh, near Durgapur"
+    assert sanaka["locality"] == "Malandighi, Kanksa, near Durgapur"
+
+    # 5. Search/filter by hospital name & locality
+    kol_search = client.get(
+        "/api/hospitals/search",
+        params={"state": "West Bengal", "city": "Kolkata", "query": "Salt Lake"},
+        headers=headers,
+    )
+    assert kol_search.status_code == 200
+    assert kol_search.json()["total"] == 1
+    assert kol_search.json()["hospitals"][0]["hospital_name"] == "Manipal Hospitals Broadway, Salt Lake"
+
+    # 6. City with no configured hospitals returns empty cleanly so manual entry still works
+    unlisted_res = client.get(
+        "/api/hospitals",
+        params={"state": "West Bengal", "city": "Asansol"},
+        headers=headers,
+    )
+    assert unlisted_res.status_code == 200
+    assert unlisted_res.json()["total"] == 0
+    assert unlisted_res.json()["hospitals"] == []
+
+    # GPS nearby route must no longer be active
+    assert (
+        client.get(
+            "/api/hospitals/nearby",
+            params={"latitude": 22.57, "longitude": 88.36},
+            headers=headers,
+        ).status_code
+        == 404
+    )
+
+    # 7. Hospital selection deduplicates without creating visits prematurely
+    sskm = next(
+        h
+        for h in client.get(
+            "/api/hospitals",
+            params={"state": "West Bengal", "city": "Kolkata", "query": "SSKM"},
+            headers=headers,
+        ).json()["hospitals"]
+    )
+    sel1 = client.post(
+        "/api/hospitals/select",
+        headers=headers,
+        json={
+            "provider": sskm["provider"],
+            "provider_place_id": sskm["provider_place_id"],
+            "name": sskm["hospital_name"],
+            "facility_type": sskm["facility_type"],
+            "address": sskm["locality"],
+            "city": sskm["city"],
+            "state": sskm["state"],
+        },
+    )
+    assert sel1.status_code == 200
+    cat_id = sel1.json()["id"]
+
+    sel2 = client.post(
+        "/api/hospitals/select",
+        headers=headers,
+        json={
+            "provider": sskm["provider"],
+            "provider_place_id": sskm["provider_place_id"],
+            "name": sskm["hospital_name"],
+            "facility_type": sskm["facility_type"],
+            "city": sskm["city"],
+            "state": sskm["state"],
+        },
+    )
+    assert sel2.status_code == 200
+    assert sel2.json()["id"] == cat_id
+
+    with client.db_session_factory() as db:
+        assert db.query(Hospital).count() == 1
+        assert db.query(Visit).filter(Visit.patient_id == patient_id).count() == 0
+
+    # 8. Blank manual hospital names rejected; extra spaces trimmed cleanly
+    blank_visit = client.post(
+        "/visits",
+        headers=headers,
+        json={
+            "hospital_name": "   ",
+            "visit_date": "2026-12-12",
+            "medicines": [],
+            "tests": [],
+            "allergies": [],
+        },
+    )
+    assert blank_visit.status_code == 422
+
+    manual_visit = client.post(
+        "/visits",
+        headers=headers,
+        json={
+            "hospital_name": "   Other   Not   Listed   Care  ",
+            "visit_date": "2026-12-12",
+            "diagnosis": "Routine check",
+            "medicines": [],
+            "tests": [],
+            "allergies": [],
+        },
+    )
+    assert manual_visit.status_code == 201
+    assert manual_visit.json()["hospital_name"] == "Other Not Listed Care"
+    assert manual_visit.json()["hospital_id"] is None
+
+    linked_visit = client.post(
+        "/visits",
+        headers=headers,
+        json={
+            "hospital_id": cat_id,
+            "hospital_name": sskm["hospital_name"],
+            "visit_date": "2026-12-13",
+            "diagnosis": "Fever",
+            "medicines": [{"medicine_name": "Paracetamol", "dosage": "500 mg"}],
+            "tests": [],
+            "allergies": [],
+        },
+    )
+    assert linked_visit.status_code == 201
+    assert linked_visit.json()["hospital_id"] == cat_id
+    assert linked_visit.json()["hospital"]["name"] == "IPGME&R and SSKM Hospital"
+
+

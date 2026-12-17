@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_patient
 from app.database import get_db
-from app.models import Allergy, MedicalTest, Medicine, Patient, Visit
+from app.models import Allergy, Hospital, MedicalTest, Medicine, Patient, Visit
+from app.routes.hospitals import upsert_selected_hospital
 from app.schemas import (
     BriefingRequest,
     DoctorBriefingOut,
@@ -45,9 +46,26 @@ def create_visit(
     current_patient: Patient = Depends(get_current_patient),
     db: Session = Depends(get_db),
 ):
+    resolved_hospital_id = None
+    resolved_hospital_name = payload.hospital_name.strip()
+
+    if payload.selected_hospital is not None:
+        selected = upsert_selected_hospital(db, payload.selected_hospital)
+        resolved_hospital_id = selected.id
+        if not resolved_hospital_name:
+            resolved_hospital_name = selected.name
+    elif payload.hospital_id is not None:
+        existing_hospital = (
+            db.query(Hospital).filter(Hospital.id == payload.hospital_id).first()
+        )
+        if not existing_hospital:
+            raise HTTPException(status_code=404, detail="Selected hospital record not found.")
+        resolved_hospital_id = existing_hospital.id
+
     visit = Visit(
         patient_id=current_patient.patient_id,
-        hospital_name=payload.hospital_name.strip(),
+        hospital_id=resolved_hospital_id,
+        hospital_name=resolved_hospital_name,
         doctor_name=payload.doctor_name.strip() if payload.doctor_name else None,
         visit_date=payload.visit_date,
         diagnosis=payload.diagnosis.strip() if payload.diagnosis else None,
@@ -176,7 +194,21 @@ def update_visit(
     visit = _get_owned_visit(db, visit_id, current_patient.patient_id)
     old_medicines = [m.medicine_name for m in visit.medicines]
 
-    updates = payload.model_dump(exclude_unset=True, exclude={"medicines", "tests"})
+    if payload.selected_hospital is not None:
+        selected = upsert_selected_hospital(db, payload.selected_hospital)
+        visit.hospital_id = selected.id
+    elif payload.hospital_id is not None:
+        existing_hospital = (
+            db.query(Hospital).filter(Hospital.id == payload.hospital_id).first()
+        )
+        if not existing_hospital:
+            raise HTTPException(status_code=404, detail="Selected hospital record not found.")
+        visit.hospital_id = existing_hospital.id
+
+    updates = payload.model_dump(
+        exclude_unset=True,
+        exclude={"medicines", "tests", "hospital_id", "selected_hospital"},
+    )
     for field, val in updates.items():
         setattr(visit, field, val)
 
