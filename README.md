@@ -370,10 +370,10 @@ All backend variables are read by [backend/app/config.py](backend/app/config.py)
 
 ## Team
 
-| Name | GitHub | Role |
-| :--- | :--- | :--- |
-| **Sunith Konar** | [@sunithkonar5-a11y](https://github.com/sunithkonar5-a11y) | `TODO` — add role |
-| **Barun Dinda** | `TODO` — add GitHub username | `TODO` — add role |
+| Name | GitHub |
+| :--- | :--- |
+| **Sunith Konar** | [@sunithkonar5-a11y](https://github.com/sunithkonar5-a11y) |
+| **Barun Dinda** | [@Professor-minecraft](https://github.com/Professor-minecraft) |
 <!-- TODO: Add any additional Studio1 Buildathon 2026 team members and exact roles -->
 
 <p align="right"><a href="#top">Back to top</a></p>
