@@ -45,9 +45,13 @@ function typeBadgeLabel(lang: Language, type?: HospitalCategory | null): string 
 }
 
 function typeBadgeClass(type?: HospitalCategory | null): string {
-  if (type === "government") return "bg-[#eafaf0] text-[#166534]";
-  if (type === "specialist") return "bg-[#fff4ec] text-[#c2410c]";
-  return "bg-[#eef4ff] text-[#1a56db]";
+  if (type === "government") {
+    return "bg-verified-bg border border-verified-border text-verified-text";
+  }
+  if (type === "specialist") {
+    return "bg-clinical-teal-soft border border-clinical-teal-border text-clinical-teal-ink";
+  }
+  return "bg-clinical-blue-soft border border-clinical-blue-border text-clinical-blue";
 }
 
 export function HospitalDiscoveryView({
@@ -213,32 +217,32 @@ export function HospitalDiscoveryView({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-[#1a56db] hover:text-[#1545b5] mb-3 cursor-pointer"
+          className="cb-interactive inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[36px] text-sm font-medium text-clinical-blue hover:text-clinical-blue-dark mb-3 cursor-pointer rounded-sm"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>{t(lang, "backToDashboard")}</span>
         </button>
 
-        <h1 className="text-2xl font-bold text-[#16243d]">
+        <h1 className="cb-title-page">
           {t(lang, "hospitalDiscoveryTitle")}
         </h1>
-        <p className="text-sm text-[#5a6b84] mt-0.5">
+        <p className="text-sm text-ink-muted mt-0.5">
           {t(lang, "hospitalDiscoverySub")}
         </p>
       </div>
 
       {/* Selected Hospital Banner */}
       {selectedHospital && (
-        <div className="bg-[#eef4ff] border border-[#bfd5fb] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="bg-clinical-blue-soft border border-clinical-blue-border rounded-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#1a56db] text-white text-[11px] font-bold">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-clinical-blue text-white text-[11px] font-bold">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 {t(lang, "selectedHospitalLabel")}
               </span>
               {typeBadgeLabel(lang, selectedHospital.hospital_type) && (
                 <span
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${typeBadgeClass(
+                  className={`cb-badge px-2 py-0.5 ${typeBadgeClass(
                     selectedHospital.hospital_type
                   )}`}
                 >
@@ -246,11 +250,11 @@ export function HospitalDiscoveryView({
                 </span>
               )}
             </div>
-            <h2 className="text-base sm:text-lg font-bold text-[#16243d]">
+            <h2 className="text-base sm:text-lg font-bold text-ink">
               {selectedHospital.hospital_name || selectedHospital.name}
             </h2>
             {(selectedHospital.locality || selectedHospital.city || selectedHospital.state) && (
-              <p className="text-xs text-[#4a5c78]">
+              <p className="text-xs text-ink-secondary">
                 {[selectedHospital.locality, selectedHospital.city, selectedHospital.state]
                   .filter(Boolean)
                   .join(", ")}
@@ -258,18 +262,18 @@ export function HospitalDiscoveryView({
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onUseForVisit}
-              className="px-4 py-2 rounded-xl bg-[#1a56db] hover:bg-[#1545b5] text-white text-xs sm:text-sm font-semibold shadow-xs transition cursor-pointer"
+              className="cb-btn-primary min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs sm:text-sm shadow-xs"
             >
               {t(lang, "useForVisitBtn")}
             </button>
             <button
               type="button"
               onClick={() => onSelectHospital(null)}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#c7daf7] bg-white hover:bg-[#f8fafc] text-xs font-semibold text-[#4a5c78] transition cursor-pointer"
+              className="cb-btn-secondary min-h-[44px] sm:min-h-[38px] px-3 py-2 text-xs"
             >
               <X className="w-3.5 h-3.5" />
               <span>{t(lang, "clearSelectionBtn")}</span>
@@ -279,17 +283,18 @@ export function HospitalDiscoveryView({
       )}
 
       {/* State -> City -> Filter Controls */}
-      <div className="bg-white rounded-2xl border border-[#e3ebf6] shadow-[0_6px_24px_rgba(16,38,78,0.04)] p-5 space-y-4">
+      <div className="cb-card p-4 sm:p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {/* State Dropdown */}
           <div>
-            <label className="block text-xs font-semibold text-[#16243d] mb-1.5">
+            <label htmlFor="hospital-state-select" className="block cb-label mb-1.5">
               {t(lang, "stateLabel")}
             </label>
             <select
+              id="hospital-state-select"
               value={selectedState}
               onChange={(e) => handleStateChange(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#d5e1f2] bg-[#fafcff] text-sm text-[#16243d] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
+              className="cb-input px-3.5 py-2.5"
             >
               <option value="">{t(lang, "selectStatePlaceholder")}</option>
               {stateGroups.map((group) => (
@@ -302,14 +307,15 @@ export function HospitalDiscoveryView({
 
           {/* City Dropdown + Custom City Option */}
           <div>
-            <label className="block text-xs font-semibold text-[#16243d] mb-1.5">
+            <label htmlFor="hospital-city-select" className="block cb-label mb-1.5">
               {t(lang, "cityLabel")}
             </label>
             <select
+              id="hospital-city-select"
               value={selectedCity}
               disabled={!selectedState}
               onChange={(e) => handleCityChange(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#d5e1f2] bg-[#fafcff] disabled:opacity-60 text-sm text-[#16243d] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
+              className="cb-input px-3.5 py-2.5"
             >
               <option value="">{t(lang, "selectCityPlaceholder")}</option>
               {currentCities.map((c) => (
@@ -323,7 +329,7 @@ export function HospitalDiscoveryView({
             </select>
 
             {selectedState && selectedCity === CUSTOM_CITY_VALUE && (
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2 flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
                   value={customCity}
@@ -336,14 +342,15 @@ export function HospitalDiscoveryView({
                       }
                     }
                   }}
+                  aria-label={t(lang, "customCityPlaceholder")}
                   placeholder={t(lang, "customCityPlaceholder")}
-                  className="flex-1 px-3.5 py-2 rounded-xl border border-[#d5e1f2] bg-white text-sm text-[#16243d] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
+                  className="cb-input flex-1 min-w-0 px-3.5 py-2 bg-surface"
                 />
                 <button
                   type="button"
                   disabled={loading || customCity.trim().length < 2}
                   onClick={() => void loadHospitalsForCity(selectedState, customCity.trim())}
-                  className="px-4 py-2 rounded-xl bg-[#1a56db] hover:bg-[#1545b5] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                  className="cb-btn-primary min-h-[44px] sm:min-h-[40px] px-4 py-2 text-xs shrink-0"
                 >
                   {t(lang, "searchHospitalsBtn")}
                 </button>
@@ -354,50 +361,51 @@ export function HospitalDiscoveryView({
 
         {/* Name / Locality Filter */}
         {hasSearched && results.length > 0 && (
-          <div className="pt-3 border-t border-[#edf2fa]">
-            <label className="block text-xs font-semibold text-[#16243d] mb-1.5">
+          <div className="pt-3 border-t border-border">
+            <label htmlFor="hospital-name-filter" className="block cb-label mb-1.5">
               {t(lang, "filterByNameLabel")}
             </label>
             <div className="relative">
-              <Search className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                id="hospital-name-filter"
                 type="text"
                 value={nameQuery}
                 onChange={(e) => setNameQuery(e.target.value)}
                 placeholder={t(lang, "filterByNamePlaceholder")}
-                className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-[#d5e1f2] bg-[#fafcff] text-sm text-[#16243d] placeholder:text-[#8697ae] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
+                className="cb-input pl-10 pr-3.5 py-2"
               />
             </div>
           </div>
         )}
 
-        <div className="rounded-xl bg-[#f8fafc] border border-[#e3ebf6] px-3.5 py-2.5 text-[11px] text-[#5a6b84] flex items-start gap-2">
-          <Info className="w-3.5 h-3.5 text-[#1a56db] shrink-0 mt-0.5" />
+        <div className="cb-status-info px-3.5 py-2.5 text-[11px] flex items-start gap-2">
+          <Info className="w-3.5 h-3.5 text-info-accent shrink-0 mt-0.5" />
           <span>{t(lang, "demoHospitalDisclaimer")}</span>
         </div>
       </div>
 
       {/* Error State */}
       {error && (
-        <div className="rounded-2xl bg-[#fef2f2] border border-[#fecaca] px-4 py-3.5 text-xs sm:text-sm font-medium text-[#b91c1c] flex items-start gap-2.5">
-          <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0 mt-0.5" />
+        <div role="alert" className="cb-status-allergy px-4 py-3.5 text-xs sm:text-sm font-medium flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-allergy-accent shrink-0 mt-0.5" />
           <span>{error}</span>
         </div>
       )}
 
       {/* Loading State */}
       {loading && (
-        <div className="bg-white rounded-2xl border border-[#e3ebf6] p-8 flex flex-col items-center justify-center gap-2 text-sm font-semibold text-[#1a56db]">
-          <Loader2 className="w-6 h-6 animate-spin" />
+        <div className="cb-card p-8 flex flex-col items-center justify-center gap-2 text-sm font-semibold text-clinical-blue">
+          <Loader2 className="w-6 h-6 animate-spin text-clinical-teal" />
           <span>{t(lang, "searchingHospitalsMsg")}</span>
         </div>
       )}
 
       {/* Empty State */}
       {!loading && hasSearched && visibleResults.length === 0 && (
-        <div className="bg-white rounded-2xl border border-[#e3ebf6] p-6 text-center">
-          <Building2 className="w-7 h-7 text-[#94a3b8] mx-auto mb-2" />
-          <p className="text-sm font-medium text-[#5a6b84]">{t(lang, "noHospitalsFound")}</p>
+        <div className="cb-card p-6 text-center">
+          <Building2 className="w-7 h-7 text-ink-muted mx-auto mb-2" />
+          <p className="text-sm font-medium text-ink-muted">{t(lang, "noHospitalsFound")}</p>
         </div>
       )}
 
@@ -410,32 +418,28 @@ export function HospitalDiscoveryView({
             return (
               <div
                 key={hospital.hospital_id}
-                className={`bg-white rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-3 transition shadow-[0_4px_16px_rgba(16,38,78,0.03)] ${
+                className={`cb-card p-4 sm:p-5 flex flex-col justify-between gap-3 transition ${
                   isSelected
-                    ? "border-[#1a56db] ring-2 ring-[#1a56db]/15"
-                    : "border-[#e3ebf6]"
+                    ? "border-clinical-blue ring-2 ring-clinical-blue/15"
+                    : ""
                 }`}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="px-2 py-0.5 rounded-md bg-[#eef4ff] text-[#1a56db] text-[11px] font-bold">
+                    <span className="cb-badge px-2 py-0.5 bg-clinical-blue-soft text-clinical-blue">
                       {t(lang, "hospitalTypeBadge")}
                     </span>
                     {badge && (
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${typeBadgeClass(
-                          hospital.hospital_type
-                        )}`}
-                      >
+                      <span className={`cb-badge px-2 py-0.5 ${typeBadgeClass(hospital.hospital_type)}`}>
                         {badge}
                       </span>
                     )}
                   </div>
-                  <h3 className="text-base font-bold text-[#16243d] leading-snug">
+                  <h3 className="cb-title-card leading-snug">
                     {hospital.hospital_name}
                   </h3>
-                  <p className="text-xs font-medium text-[#64748b] flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-[#1a56db] shrink-0" />
+                  <p className="text-xs font-medium text-ink-muted flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-clinical-teal shrink-0" />
                     <span>
                       {[hospital.locality, hospital.city, hospital.state]
                         .filter(Boolean)
@@ -444,21 +448,21 @@ export function HospitalDiscoveryView({
                   </p>
                 </div>
 
-                <div className="pt-2.5 border-t border-[#edf2fa] flex items-center justify-end">
+                <div className="pt-2.5 border-t border-border flex items-center justify-end">
                   <button
                     type="button"
                     disabled={selectingId === hospital.hospital_id}
                     onClick={() => void handleSelectCard(hospital)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 rounded-control text-xs font-semibold transition cursor-pointer ${
                       isSelected
-                        ? "bg-[#eafaf0] text-[#166534] border border-[#bbf7d0]"
-                        : "bg-[#1a56db] hover:bg-[#1545b5] text-white"
+                        ? "cb-interactive cb-status-verified"
+                        : "cb-btn-primary"
                     }`}
                   >
                     {selectingId === hospital.hospital_id ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : isSelected ? (
-                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-verified-accent" />
                     ) : null}
                     <span>
                       {isSelected ? t(lang, "selectedBadge") : t(lang, "selectHospitalBtn")}
@@ -472,13 +476,13 @@ export function HospitalDiscoveryView({
       )}
 
       {/* Always-visible "Other / Not listed" Manual Entry Option */}
-      <div className="bg-white rounded-2xl border border-dashed border-[#c7daf7] p-4 sm:p-5 space-y-3">
+      <div className="bg-surface rounded-card border border-dashed border-clinical-blue-border p-4 sm:p-5 space-y-3 shadow-card">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-[#16243d]">
+            <h3 className="text-sm font-bold text-ink">
               {t(lang, "otherNotListedOption")}
             </h3>
-            <p className="text-xs text-[#5a6b84] mt-0.5">
+            <p className="cb-caption mt-0.5">
               {t(lang, "otherHospitalPrompt")}
             </p>
           </div>
@@ -486,7 +490,7 @@ export function HospitalDiscoveryView({
             <button
               type="button"
               onClick={() => setShowOtherInput(true)}
-              className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3.5 py-2 rounded-xl border border-[#d5e1f2] bg-[#f4f8ff] hover:bg-[#e8f0fe] text-xs font-semibold text-[#1a56db] cursor-pointer"
+              className="cb-btn-soft self-start sm:self-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-2 text-xs border border-clinical-blue-border"
             >
               <PlusCircle className="w-4 h-4" />
               <span>{t(lang, "otherNotListedOption")}</span>
@@ -506,13 +510,14 @@ export function HospitalDiscoveryView({
                   handleUseManualHospital();
                 }
               }}
+              aria-label={t(lang, "manualHospitalPlaceholder")}
               placeholder={t(lang, "manualHospitalPlaceholder")}
-              className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#d5e1f2] bg-[#fafcff] text-sm text-[#16243d] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
+              className="cb-input flex-1 min-w-0 px-3.5 py-2.5"
             />
             <button
               type="button"
               onClick={handleUseManualHospital}
-              className="px-4 py-2.5 rounded-xl bg-[#1a56db] hover:bg-[#1545b5] text-white text-xs sm:text-sm font-semibold shrink-0 cursor-pointer"
+              className="cb-btn-primary min-h-[44px] px-4 py-2.5 text-xs sm:text-sm shrink-0"
             >
               {t(lang, "useManualHospitalBtn")}
             </button>

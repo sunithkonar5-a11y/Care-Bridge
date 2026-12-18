@@ -3,9 +3,10 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
-  CheckCircle2,
   FileText,
   Plus,
+  Repeat,
+  ShieldCheck,
   Sparkles,
   Trash2,
   X,
@@ -79,6 +80,14 @@ export function PrescriptionVerifyModal({
   const uncertainFields = ext?.uncertain_fields || [];
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
     const medNames = medicines.map((m) => m.medicine_name).filter(Boolean);
     const testNames = tests.map((x) => x.test_name).filter(Boolean);
     if (medNames.length === 0 && testNames.length === 0) return;
@@ -91,6 +100,9 @@ export function PrescriptionVerifyModal({
   const previewUrl =
     document.local_preview_url || getPrescriptionFileUrl(document.document_id);
   const isPdf = document.mime_type === "application/pdf";
+
+  const allergyAlerts = safetyAlerts.filter((a) => a.alert_type === "allergy_clash");
+  const repeatAlerts = safetyAlerts.filter((a) => a.alert_type !== "allergy_clash");
 
   const handleConfirm = async () => {
     if (!confirmed) {
@@ -144,164 +156,224 @@ export function PrescriptionVerifyModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0f172a]/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white w-full max-w-5xl rounded-2xl border border-[#dce7f7] shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
-        {/* Modal Header */}
-        <div className="px-5 py-4 border-b border-[#e3ebf6] flex items-center justify-between bg-[#f8fbff]">
-          <div>
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-[#1a56db]" />
-              <h2 className="text-lg font-bold text-[#16243d]">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="verify-modal-title"
+      className="fixed inset-0 z-50 cb-backdrop bg-ink/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5"
+    >
+      <div className="bg-surface cb-modal-panel w-full max-w-6xl rounded-card border border-border shadow-elevated overflow-hidden h-[92dvh] lg:h-[88dvh] flex flex-col">
+        {/* High-Contrast Dark Header Bar */}
+        <div className="bg-ink text-white px-4 sm:px-6 py-3.5 flex items-start sm:items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Sparkles className="w-5 h-5 text-clinical-teal-border shrink-0" />
+              <h2 id="verify-modal-title" className="text-base sm:text-lg font-bold text-white break-words">
                 {t(lang, "verifyTitle")}
               </h2>
-              <span className="px-2 py-0.5 rounded-full bg-[#eef4ff] text-[#1a56db] text-[11px] font-semibold">
+              <span className="cb-badge px-2.5 py-0.5 rounded-full bg-white/10 border border-white/20 text-clinical-teal-border">
                 {document.ocr_provider || "PaddleOCR + Groq"}
               </span>
+              {uncertainFields.length > 0 && (
+                <span className="cb-num cb-badge px-2 py-0.5 rounded-full bg-caution-badge text-white">
+                  {uncertainFields.length} Uncertain
+                </span>
+              )}
             </div>
-            <p className="text-xs text-[#5a6b84] mt-0.5">{t(lang, "verifySub")}</p>
+            <p className="text-xs text-slate-300 mt-0.5 break-words">{t(lang, "verifySub")}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#64748b] hover:bg-[#eef4ff] cursor-pointer"
+            aria-label="Close prescription verification"
+            className="cb-focus-on-dark transition-transform duration-150 active:scale-95 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-badge text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Modal Body: Split Original Prescription & Editable Extracted Fields */}
-        <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left: Original Prescription & Raw OCR Text */}
-          <div className="lg:col-span-5 space-y-3">
-            <div className="rounded-xl border border-[#e3ebf6] bg-[#f8fbff] p-3">
-              <p className="text-xs font-bold text-[#16243d] mb-2 flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-[#1a56db]" />
-                <span>Original Prescription ({document.original_filename})</span>
-              </p>
+        {/* Split-Pane Gate: Left Document Preview + Right Structured Editable Fields */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden">
+          {/* Left Pane: Document Preview & Raw OCR Reference */}
+          <div className="lg:col-span-5 min-w-0 lg:h-full lg:overflow-y-auto bg-surface-subtle border-b lg:border-b-0 lg:border-r border-border p-4 sm:p-5 space-y-4">
+            <div className="bg-surface rounded-control border border-border p-3 min-w-0 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-2.5 min-w-0">
+                <p className="text-xs font-bold text-ink flex items-center gap-1.5 min-w-0">
+                  <FileText className="w-4 h-4 text-clinical-blue shrink-0" />
+                  <span className="truncate">{document.original_filename}</span>
+                </p>
+                <span className="cb-badge px-2 py-0.5 bg-surface-muted border border-border text-ink-secondary shrink-0">
+                  Original
+                </span>
+              </div>
               {isPdf ? (
-                <div className="rounded-lg bg-white border border-[#e3ebf6] p-6 text-center text-xs text-[#5a6b84]">
-                  PDF uploaded: <span className="font-semibold">{document.original_filename}</span>
+                <div className="rounded-badge bg-surface-subtle border border-border p-8 text-center text-xs text-ink-muted break-words">
+                  PDF uploaded:{" "}
+                  <span className="font-semibold text-ink">{document.original_filename}</span>
                 </div>
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={previewUrl}
                   alt="Uploaded prescription"
-                  className="w-full max-h-64 object-contain rounded-lg bg-white border border-[#e3ebf6]"
+                  className="w-full max-h-72 lg:max-h-[400px] object-contain rounded-badge bg-surface-subtle border border-border"
                 />
               )}
             </div>
 
-            <div className="rounded-xl border border-[#e3ebf6] bg-[#fafcff] p-3">
-              <p className="text-xs font-bold text-[#16243d] mb-1.5">
-                PaddleOCR Extracted Text
-              </p>
-              <pre className="text-[11px] text-[#334155] whitespace-pre-wrap font-mono bg-white border border-[#e3ebf6] rounded-lg p-2.5 max-h-48 overflow-y-auto">
+            <div className="bg-surface rounded-control border border-border p-3 min-w-0">
+              <div className="flex items-center justify-between mb-1.5">
+                <p className="text-xs font-bold text-ink">PaddleOCR Extracted Text</p>
+                <span className="text-[11px] font-mono uppercase text-ink-muted">Raw OCR</span>
+              </div>
+              <pre className="text-[11px] leading-relaxed text-ink-secondary whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono bg-surface-subtle border border-border rounded-badge p-2.5 max-h-48 lg:max-h-60 overflow-y-auto">
                 {document.extracted_text || "No OCR text available."}
               </pre>
             </div>
           </div>
 
-          {/* Right: Editable Fields + Uncertain Highlights */}
-          <div className="lg:col-span-7 space-y-4">
-            {error && (
-              <div className="rounded-xl bg-[#fef2f2] border border-[#fecaca] px-3.5 py-2.5 text-xs font-semibold text-[#b91c1c]">
-                {error}
-              </div>
-            )}
-
-            {uncertainFields.length > 0 && (
-              <div className="rounded-xl bg-[#fffbeb] border border-[#fde68a] px-3.5 py-2.5 text-xs text-[#92400e] flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-[#d97706] shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-bold">Uncertain fields detected:</span>{" "}
-                  {uncertainFields.join(", ")}. Please verify carefully against the original prescription.
-                </div>
-              </div>
-            )}
-
-            {safetyAlerts.map((alert, idx) => (
+          {/* Right Pane: Structured Editable Fields with Uncertainty Badges */}
+          <div className="lg:col-span-7 min-w-0 lg:h-full lg:overflow-y-auto p-4 sm:p-5 space-y-4">
+            {/* Pinned Allergy Clash & 30-day Repeat Test Severity Banners */}
+            {allergyAlerts.map((alert, idx) => (
               <div
-                key={idx}
-                className={`rounded-xl px-3.5 py-2.5 border text-xs flex items-start gap-2 ${
-                  alert.alert_type === "allergy_clash"
-                    ? "bg-[#fef2f2] border-[#fecaca] text-[#991b1b]"
-                    : "bg-[#eafaf0] border-[#bbf7d0] text-[#166534]"
-                }`}
+                key={`clash-${idx}`}
+                role="alert"
+                className="cb-status-allergy cb-alert-enter border-l-4 border-l-allergy-accent px-3.5 py-3 text-xs flex items-start gap-2.5"
               >
-                {alert.alert_type === "allergy_clash" ? (
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#dc2626]" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#16a34a]" />
-                )}
-                <div>
-                  <p className="font-bold">{alert.title}</p>
-                  <p>{alert.message}</p>
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-allergy-accent cb-alert-icon-pulse" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="cb-badge px-2 py-0.5 bg-allergy-accent text-white uppercase tracking-wider">
+                      Allergy Clash
+                    </span>
+                    {alert.item && (
+                      <span className="cb-badge px-2 py-0.5 bg-allergy-pill border border-allergy-border text-allergy-text">
+                        {alert.item}
+                      </span>
+                    )}
+                  </div>
+                  <p className="font-bold text-allergy-text mt-1">{alert.title}</p>
+                  <p className="text-allergy-strong mt-0.5">{alert.message}</p>
                 </div>
               </div>
             ))}
 
+            {repeatAlerts.map((alert, idx) => (
+              <div
+                key={`repeat-${idx}`}
+                role="status"
+                className="cb-status-caution cb-alert-enter border-l-4 border-l-caution-accent px-3.5 py-2.5 text-xs flex items-start gap-2"
+              >
+                <Repeat className="w-4 h-4 shrink-0 mt-0.5 text-caution-accent" />
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="cb-badge px-1.5 py-0.5 bg-caution-badge text-white uppercase tracking-wider">
+                      30-day Repeat Test
+                    </span>
+                    <p className="font-bold">{alert.title}</p>
+                  </div>
+                  <p className="mt-0.5">{alert.message}</p>
+                </div>
+              </div>
+            ))}
+
+            {uncertainFields.length > 0 && (
+              <div className="cb-status-caution cb-alert-enter px-3.5 py-2.5 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-caution-accent shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">Uncertain fields detected:</span>{" "}
+                  {uncertainFields.join(", ")}. Compare highlighted fields against the original prescription on the left.
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <div role="alert" className="cb-status-allergy cb-alert-enter px-3.5 py-2.5 text-xs font-semibold">
+                {error}
+              </div>
+            )}
+
+            {/* Visit Metadata Section */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#475569] mb-1">
-                  Hospital Name *
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="verify-hospital" className="block cb-label">
+                    Hospital Name *
+                  </label>
+                  {uncertainFields.includes("hospital_name") && (
+                    <span className="cb-badge px-1.5 py-0.5 bg-caution-bg border border-caution-border text-caution-text">
+                      Uncertain • Verify
+                    </span>
+                  )}
+                </div>
                 <input
+                  id="verify-hospital"
                   type="text"
                   value={hospitalName}
                   onChange={(e) => setHospitalName(e.target.value)}
-                  className={`w-full px-3 py-2 rounded-lg border text-sm ${
+                  className={`cb-input px-3 py-2 ${
                     uncertainFields.includes("hospital_name")
-                      ? "border-[#f59e0b] bg-[#fffbeb]"
-                      : "border-[#d5e1f2] bg-white"
+                      ? "border-caution-accent bg-caution-bg"
+                      : "bg-surface"
                   }`}
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#475569] mb-1">
+                <label htmlFor="verify-date" className="block cb-label mb-1">
                   Visit Date *
                 </label>
                 <input
+                  id="verify-date"
                   type="date"
                   value={visitDate}
                   onChange={(e) => setVisitDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[#d5e1f2] bg-white text-sm"
+                  className="cb-input cb-data px-3 py-2 bg-surface"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#475569] mb-1">
+                <label htmlFor="verify-doctor" className="block cb-label mb-1">
                   Doctor Name
                 </label>
                 <input
+                  id="verify-doctor"
                   type="text"
                   value={doctorName}
                   onChange={(e) => setDoctorName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[#d5e1f2] bg-white text-sm"
+                  className="cb-input px-3 py-2 bg-surface"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#475569] mb-1">
-                  Diagnosis
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="verify-diagnosis" className="block cb-label">
+                    Diagnosis
+                  </label>
+                  {uncertainFields.includes("diagnosis") && (
+                    <span className="cb-badge px-1.5 py-0.5 bg-caution-bg border border-caution-border text-caution-text">
+                      Uncertain • Verify
+                    </span>
+                  )}
+                </div>
                 <input
+                  id="verify-diagnosis"
                   type="text"
                   value={diagnosis}
                   onChange={(e) => setDiagnosis(e.target.value)}
-                  className={`w-full px-3 py-2 rounded-lg border text-sm ${
+                  className={`cb-input px-3 py-2 ${
                     uncertainFields.includes("diagnosis")
-                      ? "border-[#f59e0b] bg-[#fffbeb]"
-                      : "border-[#d5e1f2] bg-white"
+                      ? "border-caution-accent bg-caution-bg"
+                      : "bg-surface"
                   }`}
                 />
               </div>
             </div>
 
-            {/* Medicines Editable List */}
+            {/* Medicines Editable Table */}
             <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-bold text-[#16243d]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-bold text-ink">
                   Extracted Medicines (Verify Dosage & Frequency)
-                </label>
+                </span>
                 <button
                   type="button"
                   onClick={() =>
@@ -310,74 +382,94 @@ export function PrescriptionVerifyModal({
                       { medicine_name: "", dosage: "", frequency: "", duration: "" },
                     ])
                   }
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#1a56db] cursor-pointer"
+                  className="cb-btn-soft min-h-[40px] sm:min-h-[34px] px-3 py-1 text-xs shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add Medicine
                 </button>
               </div>
-              <div className="space-y-2">
+              <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2.5 pb-1 text-[11px] font-semibold text-ink-muted">
+                <span className="sm:col-span-4">Medicine</span>
+                <span className="sm:col-span-3">Dosage</span>
+                <span className="sm:col-span-2">Frequency</span>
+                <span className="sm:col-span-2">Duration</span>
+                <span className="sm:col-span-1 text-center">Del</span>
+              </div>
+              <div className="space-y-2.5">
                 {medicines.map((med, i) => (
                   <div
                     key={i}
-                    className={`p-2.5 rounded-xl border grid grid-cols-1 sm:grid-cols-12 gap-2 items-center ${
+                    className={`p-2.5 rounded-control border space-y-2 ${
                       med.verification_required
-                        ? "border-[#fbbf24] bg-[#fffdf2]"
-                        : "border-[#e3ebf6] bg-[#fafcff]"
+                        ? "border-caution-border bg-caution-bg"
+                        : "border-border bg-surface-subtle"
                     }`}
                   >
-                    <input
-                      placeholder="Medicine name"
-                      value={med.medicine_name}
-                      onChange={(e) =>
-                        setMedicines((prev) =>
-                          prev.map((m, idx) =>
-                            idx === i ? { ...m, medicine_name: e.target.value } : m
+                    {med.verification_required && (
+                      <span className="cb-badge px-2 py-0.5 bg-surface border border-caution-border text-caution-text">
+                        Uncertain dosage • Verify against original
+                      </span>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                      <input
+                        aria-label={`Medicine ${i + 1} name`}
+                        placeholder="Medicine name"
+                        value={med.medicine_name}
+                        onChange={(e) =>
+                          setMedicines((prev) =>
+                            prev.map((m, idx) =>
+                              idx === i ? { ...m, medicine_name: e.target.value } : m
+                            )
                           )
-                        )
-                      }
-                      className="sm:col-span-4 px-2.5 py-1.5 rounded-lg border border-[#d5e1f2] bg-white text-xs font-medium"
-                    />
-                    <input
-                      placeholder="Dosage (e.g. 500 mg)"
-                      value={med.dosage || ""}
-                      onChange={(e) =>
-                        setMedicines((prev) =>
-                          prev.map((m, idx) => (idx === i ? { ...m, dosage: e.target.value } : m))
-                        )
-                      }
-                      className="sm:col-span-3 px-2.5 py-1.5 rounded-lg border border-[#d5e1f2] bg-white text-xs"
-                    />
-                    <input
-                      placeholder="Frequency"
-                      value={med.frequency || ""}
-                      onChange={(e) =>
-                        setMedicines((prev) =>
-                          prev.map((m, idx) =>
-                            idx === i ? { ...m, frequency: e.target.value } : m
+                        }
+                        className="cb-input min-w-0 sm:col-span-4 px-2.5 py-2 sm:py-1.5 bg-surface font-medium"
+                      />
+                      <input
+                        aria-label={`Medicine ${i + 1} dosage`}
+                        placeholder="Dosage (e.g. 500 mg)"
+                        value={med.dosage || ""}
+                        onChange={(e) =>
+                          setMedicines((prev) =>
+                            prev.map((m, idx) => (idx === i ? { ...m, dosage: e.target.value } : m))
                           )
-                        )
-                      }
-                      className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-[#d5e1f2] bg-white text-xs"
-                    />
-                    <input
-                      placeholder="Duration"
-                      value={med.duration || ""}
-                      onChange={(e) =>
-                        setMedicines((prev) =>
-                          prev.map((m, idx) =>
-                            idx === i ? { ...m, duration: e.target.value } : m
+                        }
+                        className="cb-input cb-data min-w-0 sm:col-span-3 px-2.5 py-2 sm:py-1.5 bg-surface"
+                      />
+                      <input
+                        aria-label={`Medicine ${i + 1} frequency`}
+                        placeholder="Frequency"
+                        value={med.frequency || ""}
+                        onChange={(e) =>
+                          setMedicines((prev) =>
+                            prev.map((m, idx) =>
+                              idx === i ? { ...m, frequency: e.target.value } : m
+                            )
                           )
-                        )
-                      }
-                      className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-[#d5e1f2] bg-white text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setMedicines((prev) => prev.filter((_, idx) => idx !== i))}
-                      className="sm:col-span-1 flex justify-center text-[#dc2626] hover:bg-[#fef2f2] p-1.5 rounded-lg cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                        }
+                        className="cb-input cb-data min-w-0 sm:col-span-2 px-2.5 py-2 sm:py-1.5 bg-surface"
+                      />
+                      <input
+                        aria-label={`Medicine ${i + 1} duration`}
+                        placeholder="Duration"
+                        value={med.duration || ""}
+                        onChange={(e) =>
+                          setMedicines((prev) =>
+                            prev.map((m, idx) =>
+                              idx === i ? { ...m, duration: e.target.value } : m
+                            )
+                          )
+                        }
+                        className="cb-input cb-data min-w-0 sm:col-span-2 px-2.5 py-2 sm:py-1.5 bg-surface"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Remove medicine ${i + 1}`}
+                        onClick={() => setMedicines((prev) => prev.filter((_, idx) => idx !== i))}
+                        className="cb-interactive sm:col-span-1 min-h-[44px] sm:min-h-[34px] w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-allergy-text hover:bg-allergy-bg border border-allergy-border/60 sm:border-transparent rounded-badge cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="sm:hidden">Remove</span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -385,16 +477,16 @@ export function PrescriptionVerifyModal({
 
             {/* Tests Editable List */}
             <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-bold text-[#16243d]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-bold text-ink">
                   Medical Tests (Ordered vs Completed)
-                </label>
+                </span>
                 <button
                   type="button"
                   onClick={() =>
                     setTests((prev) => [...prev, { test_name: "", status: "ordered" }])
                   }
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#1a56db] cursor-pointer"
+                  className="cb-btn-soft min-h-[40px] sm:min-h-[34px] px-3 py-1 text-xs shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add Test
                 </button>
@@ -403,9 +495,10 @@ export function PrescriptionVerifyModal({
                 {tests.map((test, i) => (
                   <div
                     key={i}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2 rounded-xl border border-[#e3ebf6] bg-[#fafcff]"
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2.5 cb-card-subtle"
                   >
                     <input
+                      aria-label={`Test ${i + 1} name`}
                       placeholder="Test name"
                       value={test.test_name}
                       onChange={(e) =>
@@ -415,9 +508,10 @@ export function PrescriptionVerifyModal({
                           )
                         )
                       }
-                      className="sm:col-span-7 px-2.5 py-1.5 rounded-lg border border-[#d5e1f2] bg-white text-xs"
+                      className="cb-input min-w-0 sm:col-span-7 px-2.5 py-2 sm:py-1.5 bg-surface"
                     />
                     <select
+                      aria-label={`Test ${i + 1} status`}
                       value={test.status}
                       onChange={(e) =>
                         setTests((prev) =>
@@ -428,7 +522,7 @@ export function PrescriptionVerifyModal({
                           )
                         )
                       }
-                      className="sm:col-span-4 px-2.5 py-1.5 rounded-lg border border-[#d5e1f2] bg-white text-xs"
+                      className="cb-input min-w-0 sm:col-span-4 px-2.5 py-2 sm:py-1.5 bg-surface"
                     >
                       <option value="ordered">Ordered</option>
                       <option value="completed">Completed</option>
@@ -436,10 +530,12 @@ export function PrescriptionVerifyModal({
                     </select>
                     <button
                       type="button"
+                      aria-label={`Remove test ${i + 1}`}
                       onClick={() => setTests((prev) => prev.filter((_, idx) => idx !== i))}
-                      className="sm:col-span-1 flex justify-center text-[#dc2626] p-1.5 rounded-lg cursor-pointer"
+                      className="cb-interactive sm:col-span-1 min-h-[44px] sm:min-h-[34px] w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-allergy-text hover:bg-allergy-bg border border-allergy-border/60 sm:border-transparent rounded-badge cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="sm:hidden">Remove</span>
                     </button>
                   </div>
                 ))}
@@ -448,64 +544,78 @@ export function PrescriptionVerifyModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#475569] mb-1">
+                <label htmlFor="verify-allergies" className="block cb-label mb-1">
                   Allergies Mentioned
                 </label>
                 <input
+                  id="verify-allergies"
                   type="text"
                   value={allergiesText}
                   onChange={(e) => setAllergiesText(e.target.value)}
                   placeholder="e.g. Penicillin"
-                  className="w-full px-3 py-2 rounded-lg border border-[#d5e1f2] bg-white text-sm"
+                  className="cb-input px-3 py-2 bg-surface"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#475569] mb-1">
+                <label htmlFor="verify-followup" className="block cb-label mb-1">
                   Follow-up
                 </label>
                 <input
+                  id="verify-followup"
                   type="text"
                   value={followUp}
                   onChange={(e) => setFollowUp(e.target.value)}
                   placeholder="e.g. in 1 month"
-                  className="w-full px-3 py-2 rounded-lg border border-[#d5e1f2] bg-white text-sm"
+                  className="cb-input px-3 py-2 bg-surface"
                 />
               </div>
             </div>
 
-            {/* Patient Confirmation Gate (PRD Section 7.5) */}
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#eef4ff] border border-[#c7dcff] cursor-pointer">
+            {/* Patient Verification Gate (PRD Section 7.5) */}
+            <label
+              className={`flex items-start gap-2.5 p-3.5 rounded-control border-2 cursor-pointer transition ${
+                confirmed
+                  ? "bg-verified-bg border-verified-border text-verified-text"
+                  : "bg-clinical-blue-soft border-clinical-blue-border text-clinical-blue-ink"
+              }`}
+            >
               <input
                 type="checkbox"
                 checked={confirmed}
                 onChange={(e) => setConfirmed(e.target.checked)}
-                className="mt-0.5 w-4 h-4 accent-[#1a56db]"
+                className="mt-0.5 w-4 h-4 accent-clinical-blue shrink-0 rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-blue"
               />
-              <span className="text-xs font-medium text-[#1e3a6e]">
+              <span className="text-xs font-semibold leading-relaxed flex-1">
                 I have reviewed the extracted medicines, dosages, tests, and diagnosis against my original prescription and confirm they are accurate.
               </span>
+              {confirmed && <ShieldCheck className="w-4 h-4 text-verified-accent shrink-0 mt-0.5" />}
             </label>
           </div>
         </div>
 
         {/* Footer Actions */}
-        <div className="px-5 py-3.5 border-t border-[#e3ebf6] bg-[#f8fbff] flex items-center justify-end gap-3">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleReject}
-            className="px-4 py-2 rounded-xl border border-[#fecaca] text-[#dc2626] hover:bg-[#fef2f2] text-sm font-semibold cursor-pointer"
-          >
-            {t(lang, "rejectDocument")}
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleConfirm}
-            className="px-5 py-2 rounded-xl bg-[#1a56db] hover:bg-[#1545b5] disabled:opacity-60 text-white text-sm font-semibold shadow-sm cursor-pointer"
-          >
-            {saving ? "Saving..." : t(lang, "confirmAndSave")}
-          </button>
+        <div className="px-4 sm:px-6 py-3.5 border-t border-border bg-surface-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+          <span className="hidden sm:inline cb-caption">
+            Human verification required before saving to history
+          </span>
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 sm:ml-auto">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleReject}
+              className="cb-interactive min-h-[44px] px-4 py-2 rounded-control border border-allergy-border bg-surface text-allergy-text hover:bg-allergy-bg text-sm font-semibold cursor-pointer"
+            >
+              {t(lang, "rejectDocument")}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleConfirm}
+              className="cb-btn-primary min-h-[44px] px-5 py-2 text-sm shadow-xs"
+            >
+              {saving ? "Saving..." : t(lang, "confirmAndSave")}
+            </button>
+          </div>
         </div>
       </div>
     </div>

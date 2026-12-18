@@ -1,21 +1,26 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
   Building2,
+  ChevronDown,
+  ChevronUp,
   Clock,
-  Droplet,
+  Download,
   FlaskConical,
-  Lightbulb,
   Pill,
   Plus,
+  Printer,
+  Repeat,
   ShieldCheck,
+  Sparkles,
   Stethoscope,
 } from "lucide-react";
 import { t } from "@/lib/i18n";
-import { Language, PatientProfile, Visit } from "@/types/carebridge";
+import { fetchDoctorBriefing } from "@/services/api";
+import { DoctorBriefing, Language, PatientProfile, Visit } from "@/types/carebridge";
 
 interface DashboardViewProps {
   lang: Language;
@@ -25,12 +30,6 @@ interface DashboardViewProps {
   onGetBriefing: () => void;
   onAddVisit: () => void;
   onOpenAlerts: () => void;
-}
-
-function shortHospitalName(name: string): string {
-  if (name.toLowerCase().includes("sskm")) return "SSKM";
-  if (name.toLowerCase().includes("nrs")) return "NRS";
-  return name.split(" ")[0];
 }
 
 function relativeTimeLabel(dateStr?: string): string {
@@ -45,6 +44,13 @@ function relativeTimeLabel(dateStr?: string): string {
   return months === 1 ? "1 month ago" : `${months} months ago`;
 }
 
+function daysBetween(dateA: string, dateB: string): number {
+  const a = new Date(`${dateA}T00:00:00`).getTime();
+  const b = new Date(`${dateB}T00:00:00`).getTime();
+  if (Number.isNaN(a) || Number.isNaN(b)) return Number.POSITIVE_INFINITY;
+  return Math.abs(a - b) / (1000 * 60 * 60 * 24);
+}
+
 export function DashboardView({
   lang,
   patient,
@@ -54,195 +60,563 @@ export function DashboardView({
   onAddVisit,
   onOpenAlerts,
 }: DashboardViewProps) {
+  const [heroBriefing, setHeroBriefing] = useState<DoctorBriefing | null>(null);
+  const [heroLoading, setHeroLoading] = useState(true);
+  const [expandedVisitId, setExpandedVisitId] = useState<number | null>(
+    visits[0]?.visit_id ?? null
+  );
+
+  useEffect(() => {
+    let active = true;
+    setHeroLoading(true);
+    fetchDoctorBriefing()
+      .then((res) => {
+        if (active) setHeroBriefing(res);
+      })
+      .catch(() => {
+        if (active) setHeroBriefing(null);
+      })
+      .finally(() => {
+        if (active) setHeroLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [visits.length, patient.allergies.length]);
+
+  useEffect(() => {
+    if (visits.length > 0 && expandedVisitId === null) {
+      setExpandedVisitId(visits[0].visit_id);
+    }
+  }, [visits, expandedVisitId]);
+
   const latestVisit = visits[0];
   const activeAllergies = patient.allergies.filter((a) => a.status === "active");
+  const activeAllergyTerms = activeAllergies
+    .map((a) => a.allergy_name.trim().toLowerCase())
+    .filter(Boolean);
 
-  const recentTest = visits
-    .flatMap((v) => v.tests.map((test) => ({ ...test, visitDate: v.visit_date })))
-    .find((test) => test.test_name.toLowerCase().includes("hba1c")) ||
+  const uniqueHospitalsCount = new Set(
+    visits.map((v) => v.hospital_name.trim().toLowerCase()).filter(Boolean)
+  ).size;
+
+  const recentTest =
+    visits
+      .flatMap((v) => v.tests.map((test) => ({ ...test, visitDate: v.visit_date })))
+      .find((test) => test.test_name.toLowerCase().includes("hba1c")) ||
     visits.flatMap((v) => v.tests.map((test) => ({ ...test, visitDate: v.visit_date })))[0];
 
-  // Collect ongoing/recent medicines (showing Metformin, Atorvastatin or latest recorded meds)
-  const allMeds = Array.from(
-    new Set(
-      visits
-        .flatMap((v) => v.medicines.map((m) => m.medicine_name))
-        .filter(Boolean)
-    )
-  );
-  const displayMeds =
-    allMeds.includes("Metformin") && allMeds.includes("Atorvastatin")
-      ? ["Metformin", "Atorvastatin"]
-      : allMeds.slice(0, 3);
+  // Collect latest unique medicines with dosages
+  const medMap = new Map<string, string | null | undefined>();
+  for (const v of visits) {
+    for (const m of v.medicines) {
+      if (m.medicine_name && !medMap.has(m.medicine_name)) {
+        medMap.set(m.medicine_name, m.dosage);
+      }
+    }
+  }
+  const medEntries = Array.from(medMap.entries()).slice(0, 4);
+
+  const heroAllergyNames =
+    heroBriefing?.active_allergies && heroBriefing.active_allergies.length > 0
+      ? heroBriefing.active_allergies
+      : activeAllergies.map((a) => a.allergy_name);
+
+  const fallbackSummary =
+    visits.length > 0
+      ? `${patient.name}${patient.age ? ` (${patient.age}y)` : ""} has ${visits.length} recorded visit${visits.length === 1 ? "" : "s"} across ${uniqueHospitalsCount || 1} hospital${uniqueHospitalsCount === 1 ? "" : "s"}. Latest visit: ${latestVisit.hospital_name} on ${latestVisit.visit_date}${latestVisit.diagnosis ? ` for ${latestVisit.diagnosis}` : ""}.${medEntries.length > 0 ? ` Active medications: ${medEntries.map(([n, d]) => (d ? `${n} ${d}` : n)).join(", ")}.` : ""}`
+      : `${patient.name} has no recorded hospital visits yet. Add a visit or upload a prescription to generate a 30-second doctor briefing.`;
+
+  const briefingText = heroBriefing?.summary_text || fallbackSummary;
+  const wordCount = briefingText.trim().split(/\s+/).filter(Boolean).length;
+
+  const handleExportTxt = () => {
+    const lines = [
+      `CAREBRIDGE — 30-SECOND DOCTOR BRIEFING`,
+      `Patient: ${patient.name}${patient.age ? ` (${patient.age} ${t(lang, "yearsOld")})` : ""} | ID: ${patient.patient_code}`,
+      `Active Allergies: ${heroAllergyNames.length > 0 ? heroAllergyNames.join(", ") : "None recorded"}`,
+      heroBriefing?.allergy_alert_banner ? `CRITICAL ALLERGY CLASH: ${heroBriefing.allergy_alert_banner}` : "",
+      ``,
+      briefingText,
+    ]
+      .filter((line, i, arr) => !(line === "" && arr[i - 1] === ""))
+      .join("\n");
+
+    const blob = new Blob([lines], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `CareBridge-Briefing-${patient.patient_code}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const getVisitFlags = (visit: Visit) => {
+    const clashingMeds = visit.medicines
+      .map((m) => m.medicine_name)
+      .filter((medName) => {
+        const lower = medName.toLowerCase();
+        return activeAllergyTerms.some(
+          (alg) => lower.includes(alg) || alg.includes(lower)
+        );
+      });
+
+    const repeatTests = visit.tests
+      .map((test) => test.test_name)
+      .filter((testName) => {
+        const lower = testName.trim().toLowerCase();
+        if (!lower) return false;
+        return visits.some(
+          (other) =>
+            other.visit_id !== visit.visit_id &&
+            daysBetween(visit.visit_date, other.visit_date) <= 30 &&
+            other.tests.some((ot) => ot.test_name.trim().toLowerCase() === lower)
+        );
+      });
+
+    return { clashingMeds, repeatTests };
+  };
 
   return (
-    <div className="space-y-5">
-      {/* Greeting + Secure Badge */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-6">
+      {/* Unmistakable High-Contrast Allergy Clash Banner (Pinned at Top when triggered) */}
+      {(heroBriefing?.allergy_alert_banner || alertCount > 0) && (
+        <div
+          role="alert"
+          className="cb-alert-enter rounded-card border-2 border-allergy-accent bg-allergy-bg px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-allergy-accent text-white flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+              <AlertTriangle className="w-4 h-4 cb-alert-icon-pulse" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="cb-badge px-2 py-0.5 bg-allergy-accent text-white uppercase tracking-wider">
+                  {t(lang, "allergyAlert")}
+                </span>
+                {alertCount > 0 && (
+                  <span className="cb-data text-xs font-bold text-allergy-text">
+                    {alertCount} {t(lang, "activeAlerts")}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm font-bold text-allergy-strong mt-1 break-words">
+                {heroBriefing?.allergy_alert_banner ||
+                  "Medication clashes with a recorded patient allergy. Review before prescribing."}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAlerts}
+            className="cb-interactive self-start sm:self-center inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-control bg-surface border border-allergy-border text-xs font-bold text-allergy-text hover:bg-allergy-pill cursor-pointer shrink-0 no-print"
+          >
+            <span>{t(lang, "alertsAndMemory")}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Editorial Patient Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 no-print">
         <div>
-          <h1 className="text-2xl sm:text-[26px] font-bold text-[#16243d] tracking-tight">
-            {t(lang, "hello")} {patient.name} 👋
+          <p className="text-xs font-semibold text-clinical-teal mb-1">
+            {t(lang, "dataSecureBadge")}
+          </p>
+          <h1 className="cb-title-page">
+            {t(lang, "hello")} {patient.name}
           </h1>
-          <p className="text-sm text-[#5a6b84] mt-0.5">{t(lang, "healthSummarySub")}</p>
+          <p className="text-sm text-ink-muted mt-0.5">{t(lang, "healthSummarySub")}</p>
         </div>
 
-        <div className="inline-flex items-center gap-2 self-start sm:self-auto px-3.5 py-2 rounded-xl bg-[#eafaf0] border border-[#bbf7d0]">
-          <ShieldCheck className="w-5 h-5 text-[#16a34a] shrink-0" />
-          <span className="text-xs font-semibold text-[#166534]">
-            {t(lang, "dataSecureBadge")}
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onAddVisit}
+            className="cb-btn-primary min-h-[40px] px-4 py-2 text-xs sm:text-sm shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t(lang, "sideAddVisit")}</span>
+          </button>
         </div>
       </div>
 
-      {/* 3 KPI Cards (matches desktop & mobile mockup grid) */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
-        {/* Total Visits */}
-        <div className="bg-white rounded-2xl border border-[#e3ebf6] shadow-[0_4px_16px_rgba(16,38,78,0.03)] p-4 flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-[#eef4ff] flex items-center justify-center shrink-0">
-            <Stethoscope className="w-6 h-6 text-[#1a56db]" />
+      {/* PINNED SHEET 1: 30-Second Doctor Briefing (One Medical + Linear Elevated Sheet) */}
+      <section
+        aria-label={t(lang, "doctorBriefingTitle")}
+        className="cb-card overflow-hidden"
+      >
+        {/* Sheet Header */}
+        <div className="px-4 sm:px-6 py-4 border-b border-border flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-control bg-ink text-white flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4 text-clinical-teal-border" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base font-bold text-ink tracking-tight">
+                  {t(lang, "doctorBriefingTitle")}
+                </h2>
+                <span className="cb-data cb-badge px-2 py-0.5 bg-surface-subtle border border-border text-ink-muted">
+                  30s · {wordCount}w
+                </span>
+              </div>
+              <p className="cb-data text-xs text-ink-muted mt-0.5 break-words">
+                {patient.name}
+                {patient.age ? ` · ${patient.age} ${t(lang, "yearsOld")}` : ""} · ID:{" "}
+                {patient.patient_code}
+                {patient.blood_group ? ` · ${patient.blood_group}` : ""}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-xs font-semibold text-[#5a6b84]">{t(lang, "totalVisits")}</p>
-            <p className="text-2xl font-bold text-[#16243d] leading-tight mt-0.5">
-              {visits.length}
-            </p>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0 no-print">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="cb-btn-secondary min-h-[40px] sm:min-h-[36px] px-3 py-1.5 text-xs"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportTxt}
+              className="cb-btn-secondary min-h-[40px] sm:min-h-[36px] px-3 py-1.5 text-xs"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export .txt</span>
+            </button>
+            <button
+              type="button"
+              onClick={onGetBriefing}
+              className="cb-btn-soft min-h-[40px] sm:min-h-[36px] px-3 py-1.5 text-xs border border-clinical-blue-border/70"
+            >
+              <span>{t(lang, "getBriefing")}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
 
-        {/* Last Visit */}
-        <div className="bg-white rounded-2xl border border-[#e3ebf6] shadow-[0_4px_16px_rgba(16,38,78,0.03)] p-4 flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-[#eef4ff] flex items-center justify-center shrink-0">
-            <Building2 className="w-6 h-6 text-[#1a56db]" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-[#5a6b84]">{t(lang, "lastVisit")}</p>
-            <p className="text-base sm:text-lg font-bold text-[#16243d] leading-tight mt-0.5 truncate">
-              {latestVisit ? relativeTimeLabel(latestVisit.visit_date) : "—"}
+        {/* Prominent Allergy Strip */}
+        <div className="px-4 sm:px-6 py-3 bg-surface-subtle border-b border-border flex items-center gap-2 flex-wrap">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted mr-1">
+            {t(lang, "allergyLabel")}:
+          </span>
+          {heroAllergyNames.length > 0 ? (
+            heroAllergyNames.map((allergy) => (
+              <span
+                key={allergy}
+                className="cb-badge px-2.5 py-1 bg-allergy-pill border border-allergy-border text-allergy-text text-xs"
+              >
+                <AlertTriangle className="w-3 h-3 text-allergy-accent shrink-0" />
+                <span>{allergy}</span>
+              </span>
+            ))
+          ) : (
+            <span className="cb-badge px-2.5 py-1 bg-verified-bg border border-verified-border text-verified-text text-xs">
+              <ShieldCheck className="w-3 h-3 text-verified-accent shrink-0" />
+              <span>{t(lang, "noAllergies")}</span>
+            </span>
+          )}
+        </div>
+
+        {/* <100-Word Clinical Briefing Prose */}
+        <div className="px-4 sm:px-6 py-5 border-b border-border">
+          {heroLoading && !heroBriefing ? (
+            <div className="space-y-2 animate-pulse max-w-[70ch]">
+              <div className="h-4 w-full rounded bg-surface-muted" />
+              <div className="h-4 w-5/6 rounded bg-surface-muted" />
+              <div className="h-4 w-2/3 rounded bg-surface-muted" />
+            </div>
+          ) : (
+            <p className="max-w-[70ch] text-[15px] sm:text-base text-ink leading-relaxed font-medium">
+              {briefingText}
             </p>
-            {latestVisit && (
-              <p className="text-xs text-[#5a6b84] truncate">
-                ({shortHospitalName(latestVisit.hospital_name)})
-              </p>
+          )}
+        </div>
+
+        {/* Editorial Clinical Metadata Footer (Flat hairline columns, zero nested cards) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border bg-surface-subtle/40">
+          {/* Active Medicines */}
+          <div className="px-4 sm:px-6 py-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5 mb-2">
+              <Pill className="w-3.5 h-3.5 text-verified-accent" />
+              <span>{t(lang, "currentMedicinesLabel")}</span>
+            </p>
+            {medEntries.length > 0 ? (
+              <ul className="space-y-1 text-xs">
+                {medEntries.map(([medName, dosage]) => (
+                  <li key={medName} className="flex items-baseline justify-between gap-2">
+                    <span className="font-semibold text-ink truncate">{medName}</span>
+                    {dosage && (
+                      <span className="cb-data text-[11px] text-ink-muted shrink-0">
+                        {dosage}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-ink-muted">None recorded</p>
             )}
           </div>
-        </div>
 
-        {/* Active Alerts */}
-        <button
-          type="button"
-          onClick={onOpenAlerts}
-          className="col-span-2 lg:col-span-1 text-left bg-white hover:border-[#fdba74] rounded-2xl border border-[#e3ebf6] shadow-[0_4px_16px_rgba(16,38,78,0.03)] p-4 flex items-center gap-3.5 transition cursor-pointer"
-        >
-          <div className="w-11 h-11 rounded-xl bg-[#fff4ec] flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-6 h-6 text-[#ea580c]" />
+          {/* Recent Test */}
+          <div className="px-4 sm:px-6 py-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5 mb-2">
+              <FlaskConical className="w-3.5 h-3.5 text-clinical-teal" />
+              <span>{t(lang, "recentTestLabel")}</span>
+            </p>
+            {recentTest ? (
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-ink">
+                  {recentTest.test_name}
+                  {recentTest.result ? (
+                    <span className="cb-data text-clinical-teal-ink ml-1.5">
+                      {recentTest.result}
+                    </span>
+                  ) : null}
+                </p>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="cb-data text-[11px] text-ink-muted">
+                    {recentTest.visitDate} ({relativeTimeLabel(recentTest.visitDate)})
+                  </span>
+                  <span
+                    className={`cb-badge px-1.5 py-0.5 uppercase border ${
+                      recentTest.status === "completed"
+                        ? "bg-verified-bg border-verified-border text-verified-text"
+                        : "bg-caution-bg border-caution-border text-caution-text"
+                    }`}
+                  >
+                    {recentTest.status}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-ink-muted">None recorded</p>
+            )}
           </div>
-          <div>
-            <p className="text-xs font-semibold text-[#5a6b84]">{t(lang, "activeAlerts")}</p>
-            <p className="text-2xl font-bold text-[#16243d] leading-tight mt-0.5">
-              {alertCount}
+
+          {/* Follow-up & Continuity */}
+          <div className="px-4 sm:px-6 py-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5 mb-2">
+              <Clock className="w-3.5 h-3.5 text-clinical-blue" />
+              <span>{t(lang, "nextFollowUp")}</span>
+            </p>
+            <p className="cb-data text-sm font-bold text-ink">
+              {patient.next_follow_up_note || "in 1 month"}
+            </p>
+            <p className="cb-data text-[11px] text-ink-muted mt-1">
+              {visits.length} {t(lang, "navVisits")} · {uniqueHospitalsCount || 0}{" "}
+              {t(lang, "navHospitals")}
             </p>
           </div>
-        </button>
-      </div>
+        </div>
+      </section>
 
-      {/* Middle Section: Your Health at a Glance + Next Follow-up */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-[#e3ebf6] shadow-[0_4px_16px_rgba(16,38,78,0.03)] p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-[17px] font-bold text-[#16243d]">
-              {t(lang, "healthAtGlance")}
-            </h2>
+      {/* SECTION 2: Clean Chronological Hospital Timeline (Expand on click) */}
+      <section aria-label={t(lang, "visitHistoryTitle")} className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="cb-title-section">{t(lang, "visitHistoryTitle")}</h2>
+            <p className="cb-caption">{t(lang, "visitHistorySub")}</p>
+          </div>
+          <div className="flex items-center gap-2 text-[11px] flex-wrap">
+            <span className="cb-badge px-2 py-0.5 bg-allergy-pill border border-allergy-border text-allergy-text">
+              <AlertTriangle className="w-3 h-3 text-allergy-accent" />
+              <span>Allergy Clash</span>
+            </span>
+            <span className="cb-badge px-2 py-0.5 bg-caution-bg border border-caution-border text-caution-text">
+              <Repeat className="w-3 h-3 text-caution-accent" />
+              <span>30-day Repeat Test</span>
+            </span>
+          </div>
+        </div>
+
+        {visits.length === 0 ? (
+          <div className="cb-card p-8 text-center">
+            <p className="text-sm text-ink-muted">No hospital visits recorded yet.</p>
             <button
               type="button"
               onClick={onAddVisit}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1a56db] hover:text-[#1545b5] bg-[#eef4ff] px-3 py-1.5 rounded-lg cursor-pointer"
+              className="cb-btn-soft mt-3 px-4 py-2 text-xs"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{t(lang, "sideAddVisit")}</span>
+              {t(lang, "addNewVisit")}
             </button>
           </div>
+        ) : (
+          <div className="cb-card divide-y divide-border overflow-hidden">
+            {visits.map((visit, idx) => {
+              const isExpanded = expandedVisitId === visit.visit_id;
+              const { clashingMeds, repeatTests } = getVisitFlags(visit);
+              const prevVisit = visits[idx + 1];
+              const switchedHospital =
+                prevVisit &&
+                prevVisit.hospital_name.trim().toLowerCase() !==
+                  visit.hospital_name.trim().toLowerCase();
 
-          <div className="space-y-3.5">
-            {/* Allergy Row */}
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-[#fef2f2] flex items-center justify-center shrink-0">
-                <Droplet className="w-4 h-4 text-[#dc2626]" />
-              </div>
-              {activeAllergies.length > 0 ? (
-                <span className="inline-flex items-center px-3 py-1 rounded-lg bg-[#fde8e8] text-[#991b1b] text-sm font-semibold">
-                  {t(lang, "allergyLabel")}: {activeAllergies.map((a) => a.allergy_name).join(", ")}
-                </span>
-              ) : (
-                <span className="text-sm text-[#5a6b84]">
-                  {t(lang, "allergyLabel")}: {t(lang, "noAllergies")}
-                </span>
-              )}
-            </div>
+              return (
+                <div key={visit.visit_id} className="bg-surface">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedVisitId((cur) =>
+                        cur === visit.visit_id ? null : visit.visit_id
+                      )
+                    }
+                    aria-expanded={isExpanded}
+                    className="w-full text-left px-4 sm:px-6 py-4 hover:bg-surface-subtle/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-clinical-blue"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="cb-data cb-badge px-2 py-0.5 bg-surface-subtle border border-border-strong text-ink">
+                            {visit.visit_date}
+                          </span>
+                          <span className="cb-badge px-2 py-0.5 bg-clinical-blue-soft border border-clinical-blue-border text-clinical-blue">
+                            <Building2 className="w-3 h-3 shrink-0" />
+                            <span>{visit.hospital_name}</span>
+                          </span>
+                          {switchedHospital && (
+                            <span className="cb-badge px-2 py-0.5 bg-clinical-teal-soft border border-clinical-teal-border text-clinical-teal-ink">
+                              Cross-Hospital Transfer
+                            </span>
+                          )}
+                          {clashingMeds.length > 0 && (
+                            <span className="cb-badge px-2 py-0.5 bg-allergy-pill border border-allergy-border text-allergy-text">
+                              <AlertTriangle className="w-3 h-3 text-allergy-accent shrink-0" />
+                              <span>Allergy Clash</span>
+                            </span>
+                          )}
+                          {repeatTests.length > 0 && (
+                            <span className="cb-badge px-2 py-0.5 bg-caution-bg border border-caution-border text-caution-text">
+                              <Repeat className="w-3 h-3 text-caution-accent shrink-0" />
+                              <span>30-day Repeat Test</span>
+                            </span>
+                          )}
+                        </div>
 
-            {/* Recent Test Row */}
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-[#ecfeff] flex items-center justify-center shrink-0">
-                <FlaskConical className="w-4 h-4 text-[#0891b2]" />
-              </div>
-              <p className="text-sm text-[#16243d]">
-                <span className="font-semibold">{t(lang, "recentTestLabel")}:</span>{" "}
-                {recentTest
-                  ? `${recentTest.test_name} (${relativeTimeLabel(recentTest.visitDate)})`
-                  : "None recorded"}
-              </p>
-            </div>
+                        <p className="text-sm font-semibold text-ink flex flex-wrap items-start sm:items-center gap-x-1.5 gap-y-0.5">
+                          <Stethoscope className="w-3.5 h-3.5 text-clinical-teal shrink-0 mt-1 sm:mt-0" />
+                          <span className="break-words">
+                            {visit.diagnosis || "General Consultation"}
+                          </span>
+                          {visit.doctor_name && (
+                            <span className="text-xs font-normal text-ink-muted">
+                              · {visit.doctor_name}
+                            </span>
+                          )}
+                        </p>
+                      </div>
 
-            {/* Current Medicines Row */}
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-[#eafaf0] flex items-center justify-center shrink-0">
-                <Pill className="w-4 h-4 text-[#16a34a]" />
-              </div>
-              <p className="text-sm text-[#16243d]">
-                <span className="font-semibold">{t(lang, "currentMedicinesLabel")}:</span>{" "}
-                {displayMeds.length > 0 ? displayMeds.join(", ") : "None recorded"}
-              </p>
-            </div>
+                      <div className="flex items-center gap-3 shrink-0 text-xs text-ink-muted">
+                        <span className="cb-data">
+                          {visit.medicines.length} Rx · {visit.tests.length} Tests
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4 text-ink-secondary" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-ink-secondary" />
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="cb-alert-enter px-4 sm:px-6 pb-5 pt-2 bg-surface-subtle/40 border-t border-border grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted mb-2 flex items-center gap-1.5">
+                          <Pill className="w-3.5 h-3.5 text-verified-accent" />
+                          <span>Prescribed Medicines</span>
+                        </p>
+                        {visit.medicines.length === 0 ? (
+                          <p className="cb-caption">No medicines recorded.</p>
+                        ) : (
+                          <ul className="divide-y divide-border border border-border rounded-control bg-surface">
+                            {visit.medicines.map((m, i) => {
+                              const isClash = clashingMeds.includes(m.medicine_name);
+                              return (
+                                <li
+                                  key={i}
+                                  className={`px-3 py-2 text-xs flex flex-wrap items-baseline justify-between gap-2 ${
+                                    isClash ? "bg-allergy-bg/70" : ""
+                                  }`}
+                                >
+                                  <span
+                                    className={`font-semibold ${
+                                      isClash ? "text-allergy-text" : "text-ink"
+                                    }`}
+                                  >
+                                    {m.medicine_name}
+                                  </span>
+                                  <span className="cb-data text-[11px] text-ink-muted">
+                                    {[m.dosage, m.frequency, m.duration]
+                                      .filter(Boolean)
+                                      .join(" · ") || "As directed"}
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted mb-2 flex items-center gap-1.5">
+                          <FlaskConical className="w-3.5 h-3.5 text-clinical-teal" />
+                          <span>Diagnostics &amp; Notes</span>
+                        </p>
+                        {visit.tests.length === 0 && !visit.notes ? (
+                          <p className="cb-caption">No tests or notes recorded.</p>
+                        ) : (
+                          <div className="space-y-2">
+                            {visit.tests.length > 0 && (
+                              <ul className="divide-y divide-border border border-border rounded-control bg-surface">
+                                {visit.tests.map((test, i) => (
+                                  <li
+                                    key={i}
+                                    className="px-3 py-2 text-xs flex items-center justify-between gap-2"
+                                  >
+                                    <span className="font-semibold text-ink">
+                                      {test.test_name}
+                                      {test.result ? (
+                                        <span className="cb-data text-ink-muted ml-1.5">
+                                          {test.result}
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                    <span
+                                      className={`cb-badge px-2 py-0.5 uppercase border ${
+                                        test.status === "completed"
+                                          ? "bg-verified-bg border-verified-border text-verified-text"
+                                          : test.status === "cancelled"
+                                            ? "bg-allergy-bg border-allergy-border text-allergy-text"
+                                            : "bg-caution-bg border-caution-border text-caution-text"
+                                      }`}
+                                    >
+                                      {test.status}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {visit.notes && (
+                              <p className="text-xs text-ink-secondary bg-surface border border-border rounded-control px-3 py-2">
+                                {visit.notes}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        </div>
-
-        {/* Next Follow-up Card (blue card matching desktop & mobile mockup) */}
-        <div className="rounded-2xl bg-gradient-to-br from-[#e7f0ff] to-[#d9e7ff] border border-[#c8dcff] p-5 flex flex-col items-center justify-center text-center">
-          <div className="w-12 h-12 rounded-full bg-white/80 border border-[#bdd4ff] flex items-center justify-center mb-3 shadow-xs">
-            <Clock className="w-6 h-6 text-[#1a56db]" />
-          </div>
-          <p className="text-sm font-semibold text-[#1e3a6e]">{t(lang, "nextFollowUp")}</p>
-          <p className="text-xl font-bold text-[#16243d] mt-0.5">
-            {patient.next_follow_up_note || "in 1 month"}
-          </p>
-          <p className="text-xs text-[#4a628a] mt-1">{t(lang, "asAdvised")}</p>
-        </div>
-      </div>
-
-      {/* Bottom Doctor Briefing CTA Banner */}
-      <div className="rounded-2xl bg-[#e7f0ff] border border-[#cce0ff] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-white/85 border border-[#c7dcff] flex items-center justify-center shrink-0">
-            <Lightbulb className="w-5 h-5 text-[#1a56db]" />
-          </div>
-          <div>
-            <p className="text-sm sm:text-base font-bold text-[#16243d]">
-              {t(lang, "needSummaryTitle")}
-            </p>
-            <p className="text-xs sm:text-sm text-[#41577a] mt-0.5">
-              {t(lang, "needSummarySub")}
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={onGetBriefing}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#1a56db] hover:bg-[#1545b5] text-white text-sm font-semibold shadow-sm transition shrink-0 cursor-pointer"
-        >
-          <span>{t(lang, "getBriefing")}</span>
-          <ArrowRight className="w-4 h-4" />
-        </button>
-      </div>
+        )}
+      </section>
     </div>
   );
 }

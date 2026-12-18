@@ -21,6 +21,23 @@ interface MemoryViewProps {
   onForgetMeCompletely: () => Promise<void>;
 }
 
+function formatReadableDate(dateStr?: string | null): string {
+  if (!dateStr) return "";
+  const trimmed = dateStr.trim();
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? `${trimmed}T00:00:00`
+    : trimmed;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return trimmed;
+  }
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(parsed);
+}
+
 export function MemoryView({
   lang,
   onBack,
@@ -29,7 +46,6 @@ export function MemoryView({
 }: MemoryViewProps) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<MemoryEntry[]>([]);
-  const [provider, setProvider] = useState("geniffy");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,9 +55,8 @@ export function MemoryView({
     try {
       const res = await fetchMemory(searchQuery);
       setItems(res.items);
-      setProvider(res.provider);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load Geniffy memory.");
+      setError(err instanceof Error ? err.message : "Failed to load saved health memory.");
       setItems([]);
     } finally {
       setLoading(false);
@@ -58,25 +73,25 @@ export function MemoryView({
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-4">
+    <div className="max-w-3xl mx-auto space-y-4 min-w-0">
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-[#1a56db] hover:text-[#1545b5] cursor-pointer"
+        className="cb-interactive inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] py-1 text-sm font-medium text-clinical-blue hover:text-clinical-blue-dark cursor-pointer rounded-sm"
       >
-        <ArrowLeft className="w-4 h-4" />
+        <ArrowLeft className="w-4 h-4 shrink-0" />
         <span>{t(lang, "backToDashboard")}</span>
       </button>
 
-      <div className="bg-white rounded-2xl border border-[#e3ebf6] shadow-[0_6px_24px_rgba(16,38,78,0.05)] p-5 sm:p-7 space-y-5">
+      <div className="cb-card p-4 sm:p-7 space-y-5 min-w-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-[#16243d] flex items-center gap-2">
-              <Brain className="w-6 h-6 text-[#1a56db]" />
-              <span>{t(lang, "whatDoYouRememberTitle")}</span>
+          <div className="min-w-0">
+            <h1 className="cb-title-page flex items-start sm:items-center gap-2">
+              <Brain className="w-6 h-6 text-clinical-teal shrink-0 mt-0.5 sm:mt-0" />
+              <span className="break-words">{t(lang, "whatDoYouRememberTitle")}</span>
             </h1>
-            <p className="text-sm text-[#5a6b84] mt-0.5">
-              {t(lang, "whatDoYouRememberSub")} ({provider})
+            <p className="text-sm text-ink-muted mt-0.5 break-words">
+              {t(lang, "whatDoYouRememberSub")}
             </p>
           </div>
 
@@ -84,63 +99,73 @@ export function MemoryView({
             type="button"
             onClick={() => loadMemories(query)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 self-start px-3 py-1.5 rounded-xl border border-[#d5e1f2] text-xs font-semibold text-[#16243d] hover:bg-[#f4f7fc] cursor-pointer"
+            className="cb-btn-secondary self-start min-h-[44px] sm:min-h-[36px] px-3.5 py-2 text-xs shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
           </button>
         </div>
 
-        <form onSubmit={handleSearch} className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              aria-label={t(lang, "searchMemoryPlaceholder")}
               placeholder={t(lang, "searchMemoryPlaceholder")}
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#d5e1f2] bg-[#fafcff] text-sm text-[#16243d] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25"
+              className="cb-input pl-10 pr-4 py-2.5"
             />
           </div>
           <button
             type="submit"
             disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-[#1a56db] hover:bg-[#1545b5] text-white text-sm font-semibold cursor-pointer"
+            className="cb-btn-primary min-h-[44px] sm:min-h-[40px] px-5 py-2.5 text-sm shrink-0"
           >
             {t(lang, "searchButton")}
           </button>
         </form>
 
         {error && (
-          <div className="rounded-xl bg-[#fef2f2] border border-[#fecaca] p-4 flex items-start gap-2.5 text-xs text-[#991b1b]">
-            <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Geniffy Memory Error</p>
-              <p className="mt-0.5">{error}</p>
+          <div role="alert" className="cb-status-allergy cb-alert-enter border-l-4 border-l-allergy-accent p-4 flex items-start gap-2.5 text-xs">
+            <AlertTriangle className="w-4 h-4 text-allergy-accent cb-alert-icon-pulse shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">Memory Unavailable</p>
+              <p className="mt-0.5 text-allergy-strong break-words">{error}</p>
             </div>
           </div>
         )}
 
+        {loading && items.length === 0 && !error && (
+          <div className="space-y-2.5 animate-pulse">
+            <div className="h-14 rounded-control bg-surface-muted border border-border" />
+            <div className="h-14 rounded-control bg-surface-muted border border-border" />
+          </div>
+        )}
+
         {!error && !loading && items.length === 0 && (
-          <div className="rounded-xl bg-[#f8fbff] border border-[#e3ebf6] p-6 text-center text-sm text-[#5a6b84]">
+          <div className="cb-card-subtle p-6 text-center text-sm text-ink-muted">
             {t(lang, "noMemoriesYet")}
           </div>
         )}
 
         {items.length > 0 && (
-          <ul className="space-y-2.5">
+          <ul className="divide-y divide-border border-t border-b border-border">
             {items.map((item) => (
               <li
                 key={item.memory_id}
-                className="rounded-xl border border-[#e3ebf6] bg-[#f8fbff] p-3.5 flex items-start gap-3"
+                className="py-3.5 px-1 flex items-start gap-3 min-w-0"
               >
-                <CheckCircle2 className="w-4 h-4 text-[#16a34a] shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 text-verified-accent shrink-0 mt-0.5" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-[#16243d]">{item.summary}</p>
-                  <p className="text-[11px] text-[#64748b] mt-1">
+                  <p className="text-sm font-medium text-ink break-words [overflow-wrap:anywhere]">
+                    {item.summary}
+                  </p>
+                  <p className="cb-data text-[11px] text-ink-muted mt-1 break-words">
                     {item.category}
-                    {item.source ? ` • ${item.source}` : ""}
-                    {item.recorded_at ? ` • ${item.recorded_at}` : ""}
+                    {item.source ? ` · ${item.source}` : ""}
+                    {item.recorded_at ? ` · ${formatReadableDate(item.recorded_at)}` : ""}
                   </p>
                 </div>
               </li>
@@ -148,21 +173,21 @@ export function MemoryView({
           </ul>
         )}
 
-        <div className="pt-3 border-t border-[#edf2fa] flex flex-col sm:flex-row gap-3 justify-end">
+        <div className="pt-3 border-t border-border flex flex-col sm:flex-row gap-3 justify-end">
           <button
             type="button"
             onClick={onClearMemoryOnly}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#fecaca] bg-white hover:bg-[#fef2f2] text-[#dc2626] text-xs font-semibold cursor-pointer"
+            className="cb-interactive inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-control border border-allergy-border bg-surface hover:bg-allergy-bg text-allergy-text text-xs font-semibold cursor-pointer"
           >
-            <Trash2 className="w-4 h-4" />
+            <Trash2 className="w-4 h-4 shrink-0" />
             <span>{t(lang, "forgetMyHistory")}</span>
           </button>
           <button
             type="button"
             onClick={onForgetMeCompletely}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#dc2626] hover:bg-[#b91c1c] text-white text-xs font-semibold cursor-pointer"
+            className="cb-interactive inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-control bg-allergy-accent hover:bg-allergy-text text-white text-xs font-semibold cursor-pointer text-center"
           >
-            <Trash2 className="w-4 h-4" />
+            <Trash2 className="w-4 h-4 shrink-0" />
             <span>{t(lang, "forgetMe")} (Delete Account & All Data)</span>
           </button>
         </div>

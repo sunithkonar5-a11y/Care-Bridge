@@ -7,8 +7,10 @@ import {
   Building2,
   Calendar,
   Camera,
-  CheckCircle2,
+  FileScan,
   Loader2,
+  Repeat,
+  Sparkles,
   X,
 } from "lucide-react";
 import { t } from "@/lib/i18n";
@@ -26,6 +28,7 @@ import {
 
 interface AddVisitViewProps {
   lang: Language;
+  compact?: boolean;
   selectedHospital?: SelectedHospitalState | null;
   onClearSelectedHospital?: () => void;
   onOpenHospitalDiscovery?: () => void;
@@ -45,6 +48,7 @@ const HOSPITALS = [
 
 export function AddVisitView({
   lang,
+  compact = false,
   selectedHospital,
   onClearSelectedHospital,
   onOpenHospitalDiscovery,
@@ -66,7 +70,6 @@ export function AddVisitView({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Run live safety check as patient types medicines or tests
   useEffect(() => {
     const meds = medicinesInput
       .split(",")
@@ -178,201 +181,45 @@ export function AddVisitView({
   };
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-[#1a56db] hover:text-[#1545b5] mb-3 cursor-pointer"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>{t(lang, "backToDashboard")}</span>
-      </button>
-
-      <div className="bg-white rounded-2xl border border-[#e3ebf6] shadow-[0_6px_24px_rgba(16,38,78,0.05)] p-5 sm:p-7">
-        <div className="mb-5">
-          <h1 className="text-2xl font-bold text-[#16243d]">{t(lang, "addNewVisit")}</h1>
-          <p className="text-sm text-[#5a6b84] mt-0.5">{t(lang, "recordLatestVisit")}</p>
+    <div className="space-y-4">
+      {!compact && (
+        <div>
+          <button
+            type="button"
+            onClick={onBack}
+            className="cb-interactive inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[36px] text-sm font-medium text-clinical-blue hover:text-clinical-blue-dark mb-1 cursor-pointer rounded-sm"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>{t(lang, "backToDashboard")}</span>
+          </button>
+          <h1 className="cb-title-page">{t(lang, "addNewVisit")}</h1>
+          <p className="text-sm text-ink-muted mt-0.5">{t(lang, "recordLatestVisit")}</p>
         </div>
+      )}
 
-        {error && (
-          <div className="mb-4 rounded-xl bg-[#fef2f2] border border-[#fecaca] px-4 py-3 text-xs font-medium text-[#b91c1c]">
-            {error}
-          </div>
-        )}
+      {error && (
+        <div
+          role="alert"
+          className="cb-status-allergy cb-alert-enter border-l-4 border-l-allergy-accent px-4 py-3 text-xs font-medium"
+        >
+          {error}
+        </div>
+      )}
 
-        {/* Live Safety Alerts */}
-        {liveAlerts.length > 0 && (
-          <div className="mb-4 space-y-2">
-            {liveAlerts.map((alert, idx) => (
-              <div
-                key={idx}
-                className={`rounded-xl px-4 py-3 border flex items-start gap-2.5 text-xs ${
-                  alert.alert_type === "allergy_clash"
-                    ? "bg-[#fef2f2] border-[#fecaca] text-[#991b1b]"
-                    : "bg-[#eafaf0] border-[#bbf7d0] text-[#166534]"
-                }`}
-              >
-                {alert.alert_type === "allergy_clash" ? (
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#dc2626]" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#16a34a]" />
-                )}
-                <div>
-                  <p className="font-bold">{alert.title}</p>
-                  <p className="mt-0.5">{alert.message}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <form onSubmit={handleSave} className="space-y-4">
-          {/* Hospital */}
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <label className="block text-sm font-semibold text-[#16243d]">
-                {t(lang, "hospitalRequired")}
-              </label>
-              {onOpenHospitalDiscovery && (
-                <button
-                  type="button"
-                  onClick={onOpenHospitalDiscovery}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1a56db] hover:text-[#1545b5] bg-[#eef4ff] px-2.5 py-1 rounded-lg cursor-pointer"
-                >
-                  <Building2 className="w-3.5 h-3.5" />
-                  <span>{t(lang, "discoverHospitalQuickBtn")}</span>
-                </button>
-              )}
-            </div>
-
-            {selectedHospital ? (
-              <div className="rounded-xl border border-[#bfd5fb] bg-[#eef4ff] p-3.5 flex items-start justify-between gap-3">
-                <div className="min-w-0 space-y-0.5">
-                  <span className="inline-block text-[10px] font-bold uppercase tracking-wide text-[#1a56db]">
-                    {t(lang, "selectedFromDiscoveryBadge")}
-                  </span>
-                  <p className="text-sm font-bold text-[#16243d]">
-                    {selectedHospital.hospital_name || selectedHospital.name}
-                  </p>
-                  {(selectedHospital.locality || selectedHospital.city || selectedHospital.state) && (
-                    <p className="text-xs text-[#4a5c78]">
-                      {[selectedHospital.locality, selectedHospital.city, selectedHospital.state]
-                        .filter(Boolean)
-                        .join(", ")}
-                    </p>
-                  )}
-                </div>
-                {onClearSelectedHospital && (
-                  <button
-                    type="button"
-                    onClick={onClearSelectedHospital}
-                    title={t(lang, "clearSelectionBtn")}
-                    className="p-1.5 rounded-lg bg-white border border-[#c7daf7] text-[#4a5c78] hover:text-[#16243d] cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            ) : (
-              <>
-                <select
-                  value={hospital}
-                  onChange={(e) => setHospital(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#d5e1f2] bg-[#fafcff] text-sm text-[#16243d] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
-                >
-                  {HOSPITALS.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                  <option value="__other__">{t(lang, "otherNotListedOption")}</option>
-                </select>
-                {hospital === "__other__" && (
-                  <input
-                    type="text"
-                    value={customHospital}
-                    onChange={(e) => setCustomHospital(e.target.value)}
-                    placeholder="Enter hospital name"
-                    className="mt-2 w-full px-3.5 py-2.5 rounded-xl border border-[#d5e1f2] bg-white text-sm text-[#16243d] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25"
-                  />
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Visit Date */}
-          <div>
-            <label className="block text-sm font-semibold text-[#16243d] mb-1.5">
-              {t(lang, "visitDateRequired")}
-            </label>
-            <div className="relative">
-              <Calendar className="w-4 h-4 text-[#1a56db] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="date"
-                value={visitDate}
-                onChange={(e) => setVisitDate(e.target.value)}
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#d5e1f2] bg-[#fafcff] text-sm text-[#16243d] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
-              />
-            </div>
-          </div>
-
-          {/* Diagnosis */}
-          <div>
-            <label className="block text-sm font-semibold text-[#16243d] mb-1.5">
-              {t(lang, "diagnosis")}
-            </label>
-            <textarea
-              rows={2}
-              value={diagnosis}
-              onChange={(e) => setDiagnosis(e.target.value)}
-              placeholder={t(lang, "diagnosisPlaceholder")}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#d5e1f2] bg-[#fafcff] text-sm text-[#16243d] placeholder:text-[#8697ae] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
-            />
-          </div>
-
-          {/* Medicines & Tests Done (2-column) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      <div className={compact ? "space-y-4" : "grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"}>
+        {/* Prescription OCR Upload Sheet */}
+        <div className={compact ? "cb-card p-4 space-y-3" : "lg:col-span-5 cb-card p-5 space-y-4"}>
+          <div className="flex items-start justify-between gap-2">
             <div>
-              <label className="block text-sm font-semibold text-[#16243d] mb-1.5">
-                {t(lang, "medicines")}
-              </label>
-              <input
-                type="text"
-                value={medicinesInput}
-                onChange={(e) => setMedicinesInput(e.target.value)}
-                placeholder={t(lang, "medicinesPlaceholder")}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#d5e1f2] bg-[#fafcff] text-sm text-[#16243d] placeholder:text-[#8697ae] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
-              />
+              <span className="cb-badge px-2 py-0.5 bg-clinical-teal-soft border border-clinical-teal-border text-clinical-teal-ink mb-1">
+                <Sparkles className="w-3 h-3 text-clinical-teal" />
+                <span>PaddleOCR + Groq</span>
+              </span>
+              <h2 className="cb-title-card">{t(lang, "uploadPrescription")}</h2>
             </div>
-            <div>
-              <label className="block text-sm font-semibold text-[#16243d] mb-1.5">
-                {t(lang, "testsDone")}
-              </label>
-              <input
-                type="text"
-                value={testsInput}
-                onChange={(e) => setTestsInput(e.target.value)}
-                placeholder={t(lang, "testsPlaceholder")}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#d5e1f2] bg-[#fafcff] text-sm text-[#16243d] placeholder:text-[#8697ae] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
-              />
-            </div>
+            <FileScan className="w-5 h-5 text-clinical-teal shrink-0" />
           </div>
 
-          {/* Allergies */}
-          <div>
-            <label className="block text-sm font-semibold text-[#16243d] mb-1.5">
-              {t(lang, "allergiesIfAny")}
-            </label>
-            <input
-              type="text"
-              value={allergiesInput}
-              onChange={(e) => setAllergiesInput(e.target.value)}
-              placeholder={t(lang, "allergiesPlaceholder")}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#d5e1f2] bg-[#fafcff] text-sm text-[#16243d] placeholder:text-[#8697ae] focus:outline-none focus:ring-2 focus:ring-[#1a56db]/25 focus:border-[#1a56db]"
-            />
-          </div>
-
-          {/* Upload Prescription / Report Box (PaddleOCR + Groq Pipeline) */}
           <input
             ref={fileInputRef}
             type="file"
@@ -384,42 +231,262 @@ export function AddVisitView({
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="w-full rounded-xl border-2 border-dashed border-[#c7daf7] bg-[#f4f8ff] hover:bg-[#e9f1ff] py-4 px-4 flex flex-col items-center justify-center gap-1 transition cursor-pointer"
+            className="group cb-dropzone w-full rounded-control border-2 border-dashed border-clinical-teal-border bg-clinical-teal-soft/55 hover:bg-clinical-teal-soft py-6 px-4 flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-65"
           >
             {uploading ? (
-              <div className="flex items-center gap-2 text-sm font-semibold text-[#1a56db]">
-                <Loader2 className="w-5 h-5 animate-spin" />
-                <span>Running PaddleOCR & Groq Extraction...</span>
+              <div className="flex flex-col items-center gap-2 text-sm font-semibold text-clinical-teal-ink">
+                <Loader2 className="w-6 h-6 animate-spin text-clinical-teal" />
+                <span>Running PaddleOCR &amp; Groq Extraction...</span>
               </div>
             ) : (
               <>
-                <div className="flex items-center gap-2 text-sm font-semibold text-[#1a56db]">
-                  <Camera className="w-5 h-5" />
-                  <span>{t(lang, "uploadPrescription")}</span>
+                <div className="w-10 h-10 rounded-full bg-surface border border-clinical-teal-border flex items-center justify-center shadow-xs transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-hover:scale-105 motion-reduce:transform-none">
+                  <Camera className="w-5 h-5 text-clinical-teal" />
                 </div>
-                <span className="text-xs text-[#5a6b84]">{t(lang, "orTakePhoto")}</span>
+                <span className="text-sm font-bold text-clinical-blue text-center">
+                  {t(lang, "uploadPrescription")}
+                </span>
+                <span className="cb-caption text-center">{t(lang, "orTakePhoto")}</span>
               </>
             )}
           </button>
 
-          {/* Save & Cancel Buttons */}
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            <button
-              type="submit"
-              disabled={saving || uploading}
-              className="py-3 rounded-xl bg-[#1a56db] hover:bg-[#1545b5] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
-            >
-              {saving ? "..." : t(lang, "saveVisit")}
-            </button>
-            <button
-              type="button"
-              onClick={onBack}
-              className="py-3 rounded-xl border border-[#d5e1f2] bg-white hover:bg-[#f4f7fc] text-[#16243d] text-sm font-semibold transition cursor-pointer"
-            >
-              {t(lang, "cancel")}
-            </button>
-          </div>
-        </form>
+          {!compact && (
+            <p className="cb-caption border-t border-border pt-3">
+              Upload opens the side-by-side OCR verification gate so you can confirm dosages and tests before saving.
+            </p>
+          )}
+        </div>
+
+        {/* Structured Clinical Form Sheet */}
+        <div className={compact ? "cb-card p-4 sm:p-5" : "lg:col-span-7 cb-card p-5 sm:p-6"}>
+          {liveAlerts.length > 0 && (
+            <div className="mb-4 space-y-2">
+              {liveAlerts.map((alert, idx) => (
+                <div
+                  key={idx}
+                  role={alert.alert_type === "allergy_clash" ? "alert" : "status"}
+                  className={`cb-alert-enter px-4 py-3 flex items-start gap-2.5 text-xs ${
+                    alert.alert_type === "allergy_clash"
+                      ? "cb-status-allergy border-l-4 border-l-allergy-accent"
+                      : "cb-status-caution border-l-4 border-l-caution-accent"
+                  }`}
+                >
+                  {alert.alert_type === "allergy_clash" ? (
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-allergy-accent cb-alert-icon-pulse" />
+                  ) : (
+                    <Repeat className="w-4 h-4 shrink-0 mt-0.5 text-caution-accent" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`cb-badge px-1.5 py-0.5 uppercase tracking-wider ${
+                          alert.alert_type === "allergy_clash"
+                            ? "bg-allergy-accent text-white"
+                            : "bg-caution-badge text-white"
+                        }`}
+                      >
+                        {alert.alert_type === "allergy_clash"
+                          ? "Allergy Clash"
+                          : "30-day Repeat Test"}
+                      </span>
+                      <p className="font-bold">{alert.title}</p>
+                    </div>
+                    <p className="mt-1">{alert.message}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form onSubmit={handleSave} className="space-y-4">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <label
+                  htmlFor="visit-hospital-select"
+                  className="block text-sm font-semibold text-ink"
+                >
+                  {t(lang, "hospitalRequired")}
+                </label>
+                {onOpenHospitalDiscovery && (
+                  <button
+                    type="button"
+                    onClick={onOpenHospitalDiscovery}
+                    className="cb-btn-soft min-h-[40px] sm:min-h-[36px] text-xs px-3 py-1.5"
+                  >
+                    <Building2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t(lang, "discoverHospitalQuickBtn")}</span>
+                  </button>
+                )}
+              </div>
+
+              {selectedHospital ? (
+                <div className="rounded-control border border-clinical-blue-border bg-clinical-blue-soft p-3.5 flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="inline-block text-[11px] font-bold uppercase tracking-wide text-clinical-blue">
+                      {t(lang, "selectedFromDiscoveryBadge")}
+                    </span>
+                    <p className="text-sm font-bold text-ink">
+                      {selectedHospital.hospital_name || selectedHospital.name}
+                    </p>
+                    {(selectedHospital.locality ||
+                      selectedHospital.city ||
+                      selectedHospital.state) && (
+                      <p className="text-xs text-ink-secondary">
+                        {[
+                          selectedHospital.locality,
+                          selectedHospital.city,
+                          selectedHospital.state,
+                        ]
+                          .filter(Boolean)
+                          .join(", ")}
+                      </p>
+                    )}
+                  </div>
+                  {onClearSelectedHospital && (
+                    <button
+                      type="button"
+                      onClick={onClearSelectedHospital}
+                      title={t(lang, "clearSelectionBtn")}
+                      aria-label={t(lang, "clearSelectionBtn")}
+                      className="cb-interactive min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-badge bg-surface border border-clinical-blue-border text-ink-secondary hover:text-ink cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <select
+                    id="visit-hospital-select"
+                    value={hospital}
+                    onChange={(e) => setHospital(e.target.value)}
+                    className="cb-input px-3.5 py-2.5"
+                  >
+                    {HOSPITALS.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                    <option value="__other__">{t(lang, "otherNotListedOption")}</option>
+                  </select>
+                  {hospital === "__other__" && (
+                    <input
+                      type="text"
+                      value={customHospital}
+                      onChange={(e) => setCustomHospital(e.target.value)}
+                      aria-label="Custom hospital name"
+                      placeholder="Enter hospital name"
+                      className="cb-input mt-2 px-3.5 py-2.5 bg-surface"
+                    />
+                  )}
+                </>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="visit-date" className="block text-sm font-semibold text-ink mb-1.5">
+                {t(lang, "visitDateRequired")}
+              </label>
+              <div className="relative">
+                <Calendar className="w-4 h-4 text-clinical-blue absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="visit-date"
+                  type="date"
+                  value={visitDate}
+                  onChange={(e) => setVisitDate(e.target.value)}
+                  className="cb-input cb-data pl-10 pr-3.5 py-2.5"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="visit-diagnosis"
+                className="block text-sm font-semibold text-ink mb-1.5"
+              >
+                {t(lang, "diagnosis")}
+              </label>
+              <textarea
+                id="visit-diagnosis"
+                rows={2}
+                value={diagnosis}
+                onChange={(e) => setDiagnosis(e.target.value)}
+                placeholder={t(lang, "diagnosisPlaceholder")}
+                className="cb-input px-3.5 py-2.5"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label
+                  htmlFor="visit-medicines"
+                  className="block text-sm font-semibold text-ink mb-1.5"
+                >
+                  {t(lang, "medicines")}
+                </label>
+                <input
+                  id="visit-medicines"
+                  type="text"
+                  value={medicinesInput}
+                  onChange={(e) => setMedicinesInput(e.target.value)}
+                  placeholder={t(lang, "medicinesPlaceholder")}
+                  className="cb-input cb-data px-3.5 py-2.5"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="visit-tests"
+                  className="block text-sm font-semibold text-ink mb-1.5"
+                >
+                  {t(lang, "testsDone")}
+                </label>
+                <input
+                  id="visit-tests"
+                  type="text"
+                  value={testsInput}
+                  onChange={(e) => setTestsInput(e.target.value)}
+                  placeholder={t(lang, "testsPlaceholder")}
+                  className="cb-input px-3.5 py-2.5"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="visit-allergies"
+                className="block text-sm font-semibold text-ink mb-1.5"
+              >
+                {t(lang, "allergiesIfAny")}
+              </label>
+              <input
+                id="visit-allergies"
+                type="text"
+                value={allergiesInput}
+                onChange={(e) => setAllergiesInput(e.target.value)}
+                placeholder={t(lang, "allergiesPlaceholder")}
+                className="cb-input px-3.5 py-2.5"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <button
+                type="submit"
+                disabled={saving || uploading}
+                className="cb-btn-primary min-h-[44px] py-3 text-sm shadow-xs"
+              >
+                {saving ? "..." : t(lang, "saveVisit")}
+              </button>
+              <button
+                type="button"
+                onClick={onBack}
+                className="cb-btn-secondary min-h-[44px] py-3 text-sm"
+              >
+                {t(lang, "cancel")}
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   );

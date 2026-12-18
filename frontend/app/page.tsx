@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, Loader2, X } from "lucide-react";
 import { AddVisitView } from "@/components/AddVisitView";
 import { AlertsMemoryPanel } from "@/components/AlertsMemoryPanel";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { DashboardView } from "@/components/DashboardView";
 import { DoctorBriefingView } from "@/components/DoctorBriefingView";
 import { HospitalDiscoveryView } from "@/components/HospitalDiscoveryView";
@@ -13,6 +14,7 @@ import { MemoryView } from "@/components/MemoryView";
 import { PrescriptionVerifyModal } from "@/components/PrescriptionVerifyModal";
 import { ProfileSettingsView } from "@/components/ProfileSettingsView";
 import { VisitHistoryView } from "@/components/VisitHistoryView";
+import { t } from "@/lib/i18n";
 import {
   checkSafety,
   clearToken,
@@ -55,6 +57,11 @@ export default function CareBridgeAppPage() {
   const [pendingDoc, setPendingDoc] = useState<PrescriptionDocument | null>(null);
   const [selectedHospital, setSelectedHospital] = useState<SelectedHospitalState | null>(null);
   const [alertsDrawerOpen, setAlertsDrawerOpen] = useState(false);
+  const [visitDrawerOpen, setVisitDrawerOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"clear-memory" | "forget-account" | null>(
+    null
+  );
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -75,14 +82,14 @@ export default function CareBridgeAppPage() {
       setLang(profileRes.preferred_language);
     }
 
-    // Load Geniffy memory separately so a memory service error surfaces clearly without blocking SQLite records
+    // Load patient memory separately so a memory service error surfaces without blocking visit records
     try {
       const memoryRes = await fetchMemory();
       setMemoryItems(memoryRes.items);
       setMemoryError(null);
     } catch (err) {
       setMemoryItems([]);
-      setMemoryError(err instanceof Error ? err.message : "Failed to load Geniffy memory.");
+      setMemoryError(err instanceof Error ? err.message : "Failed to load saved health memory.");
     }
 
     // Compute real rule-based safety alerts across recorded medicines/tests
@@ -91,7 +98,6 @@ export default function CareBridgeAppPage() {
     if (allMeds.length > 0 || latestTests.length > 0) {
       try {
         const safetyRes = await checkSafety(allMeds, latestTests);
-        // Only treat repeat tests when an ordered test matches an older completed test
         const clashOnly = safetyRes.alerts.filter((a) => a.alert_type === "allergy_clash");
         setSafetyAlerts(clashOnly);
       } catch {
@@ -101,6 +107,22 @@ export default function CareBridgeAppPage() {
       setSafetyAlerts([]);
     }
   }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    if (!alertsDrawerOpen && !visitDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setAlertsDrawerOpen(false);
+        setVisitDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [alertsDrawerOpen, visitDrawerOpen]);
 
   useEffect(() => {
     fetchHealth()
@@ -148,44 +170,46 @@ export default function CareBridgeAppPage() {
   };
 
   const handleClearMemoryOnly = async () => {
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        "Delete your Geniffy memory space? Your SQLite visit records will remain intact."
-      )
-    ) {
-      return;
-    }
-    try {
-      await forgetMemory(false);
-      await loadWorkspaceData();
-      showToast("Geniffy memory space cleared.");
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Failed to clear Geniffy memory.");
-    }
+    setConfirmAction("clear-memory");
   };
 
   const handleForgetMeCompletely = async () => {
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        "Permanently delete your CareBridge account, Geniffy memory, visits, allergies, prescriptions, and sessions?"
-      )
-    ) {
-      return;
-    }
+    setConfirmAction("forget-account");
+  };
+
+  const executeConfirmedAction = async () => {
+    if (!confirmAction) return;
+    setConfirmBusy(true);
     try {
-      await forgetMeAccount();
-      setAuthenticated(false);
-      setPatient(null);
-      setVisits([]);
-      setMemoryItems([]);
-      setSafetyAlerts([]);
-      setSelectedHospital(null);
-      setScreen("dashboard");
-      showToast("Account and all medical records permanently forgotten.");
+      if (confirmAction === "clear-memory") {
+        await forgetMemory(false);
+        await loadWorkspaceData();
+        showToast("Smart health memory cleared.");
+      } else {
+        await forgetMeAccount();
+        setAuthenticated(false);
+        setPatient(null);
+        setVisits([]);
+        setMemoryItems([]);
+        setSafetyAlerts([]);
+        setSelectedHospital(null);
+        setVisitDrawerOpen(false);
+        setAlertsDrawerOpen(false);
+        setScreen("dashboard");
+        showToast("Account and all medical records permanently forgotten.");
+      }
+      setConfirmAction(null);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Forget Me failed.");
+      setErrorBanner(
+        err instanceof Error
+          ? err.message
+          : confirmAction === "clear-memory"
+            ? "Failed to clear smart health memory."
+            : "Forget Me failed."
+      );
+      setConfirmAction(null);
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -197,13 +221,20 @@ export default function CareBridgeAppPage() {
     setMemoryItems([]);
     setSafetyAlerts([]);
     setSelectedHospital(null);
+    setVisitDrawerOpen(false);
+    setAlertsDrawerOpen(false);
     setScreen("dashboard");
   };
 
   if (booting) {
     return (
-      <div className="min-h-screen bg-[#f4f7fc] flex items-center justify-center text-sm font-semibold text-[#1a56db]">
-        Loading CareBridge...
+      <div
+        role="status"
+        aria-live="polite"
+        className="min-h-screen bg-canvas flex flex-col items-center justify-center gap-3 text-sm font-semibold text-clinical-blue"
+      >
+        <Loader2 className="w-6 h-6 animate-spin text-clinical-teal" />
+        <span>Loading CareBridge...</span>
       </div>
     );
   }
@@ -232,18 +263,23 @@ export default function CareBridgeAppPage() {
       onForgetMe={handleForgetMeCompletely}
       onLogout={handleLogout}
       onOpenAlertsDrawer={() => setAlertsDrawerOpen(true)}
+      onOpenAddVisitDrawer={() => setVisitDrawerOpen(true)}
       alertCount={activeAlertCount}
     >
       {errorBanner && (
-        <div className="mb-4 rounded-xl bg-[#fef2f2] border border-[#fecaca] px-4 py-3 text-xs font-semibold text-[#991b1b] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0" />
-            <span>{errorBanner}</span>
+        <div
+          role="alert"
+          className="mb-4 cb-status-allergy cb-alert-enter border-l-4 border-l-allergy-accent px-4 py-3 text-xs font-semibold flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-allergy-accent cb-alert-icon-pulse shrink-0" />
+            <span className="break-words">{errorBanner}</span>
           </div>
           <button
             type="button"
             onClick={() => setErrorBanner(null)}
-            className="text-[#991b1b] hover:underline cursor-pointer"
+            aria-label="Dismiss error"
+            className="cb-interactive min-h-[36px] sm:min-h-0 text-allergy-text hover:underline cursor-pointer rounded-sm px-2.5 py-1 shrink-0"
           >
             Dismiss
           </button>
@@ -251,122 +287,121 @@ export default function CareBridgeAppPage() {
       )}
 
       {toast && (
-        <div className="mb-4 rounded-xl bg-[#16243d] text-white px-4 py-2.5 text-xs font-semibold shadow-md">
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-4 cb-toast-enter rounded-control bg-ink text-white px-4 py-2.5 text-xs font-semibold shadow-elevated"
+        >
           {toast}
         </div>
       )}
 
-      {/* Main Grid: Active View + Right Alerts & Memory Panel on xl screens */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <div className="xl:col-span-9">
-          {screen === "dashboard" && (
-            <DashboardView
-              lang={lang}
-              patient={patient}
-              visits={visits}
-              alertCount={activeAlertCount}
-              onGetBriefing={() => setScreen("briefing")}
-              onAddVisit={() => setScreen("add-visit")}
-              onOpenAlerts={() => setAlertsDrawerOpen(true)}
-            />
-          )}
-
-          {screen === "hospitals" && (
-            <HospitalDiscoveryView
-              lang={lang}
-              selectedHospital={selectedHospital}
-              onSelectHospital={setSelectedHospital}
-              onUseForVisit={() => setScreen("add-visit")}
-              onBack={() => setScreen("dashboard")}
-            />
-          )}
-
-          {screen === "add-visit" && (
-            <AddVisitView
-              lang={lang}
-              selectedHospital={selectedHospital}
-              onClearSelectedHospital={() => setSelectedHospital(null)}
-              onOpenHospitalDiscovery={() => setScreen("hospitals")}
-              onBack={() => setScreen("dashboard")}
-              onVisitSaved={async () => {
-                setSelectedHospital(null);
-                await loadWorkspaceData();
-                setScreen("visits");
-                showToast("Visit saved and synced to CareBridge memory.");
-              }}
-              onPrescriptionReadyForVerify={(doc) => setPendingDoc(doc)}
-            />
-          )}
-
-          {screen === "visits" && (
-            <VisitHistoryView
-              lang={lang}
-              visits={visits}
-              onAddVisit={() => setScreen("add-visit")}
-              onDeleteVisit={async (id) => {
-                try {
-                  await deleteVisit(id);
-                  await loadWorkspaceData();
-                  showToast("Visit deleted and memory synchronized.");
-                } catch (err) {
-                  setErrorBanner(
-                    err instanceof Error ? err.message : "Failed to delete visit."
-                  );
-                }
-              }}
-            />
-          )}
-
-          {screen === "briefing" && (
-            <DoctorBriefingView
-              lang={lang}
-              onBack={() => setScreen("dashboard")}
-            />
-          )}
-
-          {screen === "memory" && (
-            <MemoryView
-              lang={lang}
-              onBack={() => setScreen("dashboard")}
-              onClearMemoryOnly={handleClearMemoryOnly}
-              onForgetMeCompletely={handleForgetMeCompletely}
-            />
-          )}
-
-          {(screen === "profile" || screen === "settings") && (
-            <ProfileSettingsView
-              lang={lang}
-              mode={screen}
-              patient={patient}
-              onToggleLang={handleToggleLang}
-              onRefresh={loadWorkspaceData}
-              onForgetMe={handleForgetMeCompletely}
-            />
-          )}
-        </div>
-
-        {/* Desktop Right-Hand Alerts & Memory Panel */}
-        <div className="hidden xl:block xl:col-span-3 sticky top-20 no-print">
-          <AlertsMemoryPanel
+      {/* Focused Patient-Journey Canvas (Progressive Disclosure: no permanent right-hand clutter) */}
+      <div className="min-w-0">
+        {screen === "dashboard" && (
+          <DashboardView
             lang={lang}
-            memoryItems={memoryItems}
-            memoryError={memoryError}
-            safetyAlerts={safetyAlerts}
-            onOpenMemoryView={() => setScreen("memory")}
-            onForgetHistory={handleClearMemoryOnly}
+            patient={patient}
+            visits={visits}
+            alertCount={activeAlertCount}
+            onGetBriefing={() => setScreen("briefing")}
+            onAddVisit={() => setVisitDrawerOpen(true)}
+            onOpenAlerts={() => setAlertsDrawerOpen(true)}
           />
-        </div>
+        )}
+
+        {screen === "hospitals" && (
+          <HospitalDiscoveryView
+            lang={lang}
+            selectedHospital={selectedHospital}
+            onSelectHospital={setSelectedHospital}
+            onUseForVisit={() => setVisitDrawerOpen(true)}
+            onBack={() => setScreen("dashboard")}
+          />
+        )}
+
+        {screen === "add-visit" && (
+          <AddVisitView
+            lang={lang}
+            selectedHospital={selectedHospital}
+            onClearSelectedHospital={() => setSelectedHospital(null)}
+            onOpenHospitalDiscovery={() => setScreen("hospitals")}
+            onBack={() => setScreen("dashboard")}
+            onVisitSaved={async () => {
+              setSelectedHospital(null);
+              await loadWorkspaceData();
+              setScreen("visits");
+              showToast("Visit saved and synced to CareBridge memory.");
+            }}
+            onPrescriptionReadyForVerify={(doc) => setPendingDoc(doc)}
+          />
+        )}
+
+        {screen === "visits" && (
+          <VisitHistoryView
+            lang={lang}
+            visits={visits}
+            patientAllergies={patient.allergies}
+            safetyAlerts={safetyAlerts}
+            onAddVisit={() => setVisitDrawerOpen(true)}
+            onDeleteVisit={async (id) => {
+              try {
+                await deleteVisit(id);
+                await loadWorkspaceData();
+                showToast("Visit deleted and memory synchronized.");
+              } catch (err) {
+                setErrorBanner(
+                  err instanceof Error ? err.message : "Failed to delete visit."
+                );
+              }
+            }}
+          />
+        )}
+
+        {screen === "briefing" && (
+          <DoctorBriefingView
+            lang={lang}
+            onBack={() => setScreen("dashboard")}
+          />
+        )}
+
+        {screen === "memory" && (
+          <MemoryView
+            lang={lang}
+            onBack={() => setScreen("dashboard")}
+            onClearMemoryOnly={handleClearMemoryOnly}
+            onForgetMeCompletely={handleForgetMeCompletely}
+          />
+        )}
+
+        {(screen === "profile" || screen === "settings") && (
+          <ProfileSettingsView
+            lang={lang}
+            mode={screen}
+            patient={patient}
+            onToggleLang={handleToggleLang}
+            onRefresh={loadWorkspaceData}
+            onForgetMe={handleForgetMeCompletely}
+          />
+        )}
       </div>
 
-      {/* Mobile/Tablet Alerts & Memory Drawer */}
+      {/* Dedicated Slide-Over Drawer: Alerts & Health Memory */}
       {alertsDrawerOpen && (
-        <div className="fixed inset-0 z-50 xl:hidden bg-[#0f172a]/50 backdrop-blur-xs flex justify-end">
-          <div className="w-full max-w-sm bg-[#f4f7fc] h-full p-4 flex flex-col">
-            <div className="flex justify-end mb-2">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t(lang, "alertsAndMemory")}
+          className="fixed inset-0 z-50 cb-backdrop bg-ink/50 backdrop-blur-xs flex justify-end"
+        >
+          <div className="w-full max-w-md bg-canvas h-full max-h-dvh p-4 flex flex-col cb-drawer-panel shadow-elevated border-l border-border">
+            <div className="flex items-center justify-between gap-2 pb-3 mb-2 border-b border-border">
+              <p className="text-sm font-bold text-ink">{t(lang, "alertsAndMemory")}</p>
               <button
                 type="button"
                 onClick={() => setAlertsDrawerOpen(false)}
-                className="p-2 rounded-xl bg-white border border-[#e3ebf6] text-[#16243d]"
+                aria-label="Close alerts panel"
+                className="cb-interactive min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-control bg-surface border border-border-strong text-ink hover:bg-surface-subtle cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -388,7 +423,58 @@ export default function CareBridgeAppPage() {
         </div>
       )}
 
-      {/* Patient Prescription Verification Modal (PRD Section 7.5) */}
+      {/* Dedicated Slide-Over Drawer: Add Visit & Upload Prescription for OCR */}
+      {visitDrawerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t(lang, "addNewVisit")}
+          className="fixed inset-0 z-50 cb-backdrop bg-ink/50 backdrop-blur-xs flex justify-end"
+        >
+          <div className="w-full max-w-xl bg-canvas h-full max-h-dvh flex flex-col cb-drawer-panel shadow-elevated border-l border-border">
+            <div className="px-4 sm:px-6 py-3.5 bg-surface border-b border-border flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-ink">{t(lang, "addNewVisit")}</h2>
+                <p className="cb-caption">{t(lang, "recordLatestVisit")}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVisitDrawerOpen(false)}
+                aria-label="Close add visit drawer"
+                className="cb-interactive min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-control bg-surface-subtle border border-border-strong text-ink hover:bg-surface-muted cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              <AddVisitView
+                lang={lang}
+                compact
+                selectedHospital={selectedHospital}
+                onClearSelectedHospital={() => setSelectedHospital(null)}
+                onOpenHospitalDiscovery={() => {
+                  setVisitDrawerOpen(false);
+                  setScreen("hospitals");
+                }}
+                onBack={() => setVisitDrawerOpen(false)}
+                onVisitSaved={async () => {
+                  setVisitDrawerOpen(false);
+                  setSelectedHospital(null);
+                  await loadWorkspaceData();
+                  setScreen("visits");
+                  showToast("Visit saved and synced to CareBridge memory.");
+                }}
+                onPrescriptionReadyForVerify={(doc) => {
+                  setVisitDrawerOpen(false);
+                  setPendingDoc(doc);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Side-by-Side OCR Prescription Verification Gate (PRD Section 7.5) */}
       {pendingDoc && (
         <PrescriptionVerifyModal
           lang={lang}
@@ -402,6 +488,29 @@ export default function CareBridgeAppPage() {
           }}
         />
       )}
+
+      {/* Editorial Confirmation Modal for Memory Clear & Account Deletion */}
+      <ConfirmModal
+        open={confirmAction !== null}
+        title={
+          confirmAction === "clear-memory"
+            ? "Clear smart health memory?"
+            : "Delete your CareBridge account?"
+        }
+        description={
+          confirmAction === "clear-memory"
+            ? t(lang, "consentTurnOffConfirm")
+            : "Permanently delete your CareBridge account, smart health memory, visits, allergies, prescriptions, and sessions?"
+        }
+        confirmLabel={confirmAction === "clear-memory" ? "Clear Memory" : "Delete Account"}
+        cancelLabel={t(lang, "cancel")}
+        tone={confirmAction === "clear-memory" ? "caution" : "danger"}
+        loading={confirmBusy}
+        onConfirm={executeConfirmedAction}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmAction(null);
+        }}
+      />
     </AppShell>
   );
 }
