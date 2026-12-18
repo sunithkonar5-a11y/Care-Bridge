@@ -14,6 +14,7 @@ import { MemoryView } from "@/components/MemoryView";
 import { PrescriptionVerifyModal } from "@/components/PrescriptionVerifyModal";
 import { ProfileSettingsView } from "@/components/ProfileSettingsView";
 import { VisitHistoryView } from "@/components/VisitHistoryView";
+import VoiceAssistantPanel from "@/components/VoiceAssistantPanel";
 import { t } from "@/lib/i18n";
 import {
   checkSafety,
@@ -58,6 +59,7 @@ export default function CareBridgeAppPage() {
   const [selectedHospital, setSelectedHospital] = useState<SelectedHospitalState | null>(null);
   const [alertsDrawerOpen, setAlertsDrawerOpen] = useState(false);
   const [visitDrawerOpen, setVisitDrawerOpen] = useState(false);
+  const [voiceDrawerOpen, setVoiceDrawerOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"clear-memory" | "forget-account" | null>(
     null
   );
@@ -264,6 +266,7 @@ export default function CareBridgeAppPage() {
       onLogout={handleLogout}
       onOpenAlertsDrawer={() => setAlertsDrawerOpen(true)}
       onOpenAddVisitDrawer={() => setVisitDrawerOpen(true)}
+      onOpenVoiceDrawer={() => setVoiceDrawerOpen(true)}
       alertCount={activeAlertCount}
     >
       {errorBanner && (
@@ -307,6 +310,7 @@ export default function CareBridgeAppPage() {
             onGetBriefing={() => setScreen("briefing")}
             onAddVisit={() => setVisitDrawerOpen(true)}
             onOpenAlerts={() => setAlertsDrawerOpen(true)}
+            onOpenVoiceAssistant={() => setVoiceDrawerOpen(true)}
           />
         )}
 
@@ -468,6 +472,41 @@ export default function CareBridgeAppPage() {
                   setVisitDrawerOpen(false);
                   setPendingDoc(doc);
                 }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Multilingual Voice Assistant Slide-Over Drawer */}
+      {voiceDrawerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t(lang, "voiceAssistantTitle")}
+          className="fixed inset-0 z-50 cb-backdrop bg-ink/50 flex justify-end"
+        >
+          <div className="w-full max-w-xl bg-canvas h-full max-h-dvh flex flex-col cb-drawer-panel shadow-elevated border-l border-border">
+            <div className="px-4 sm:px-6 py-3.5 bg-surface border-b border-border flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-ink">{t(lang, "voiceAssistantTitle")}</h2>
+                <p className="cb-caption">{t(lang, "voiceAssistantSubtitle")}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVoiceDrawerOpen(false)}
+                aria-label="Close voice assistant drawer"
+                className="cb-interactive min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-control bg-surface-subtle border border-border-strong text-ink hover:bg-surface-muted cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              <VoiceAssistantPanel
+                lang={lang}
+                onClose={() => setVoiceDrawerOpen(false)}
+                onDataChanged={loadWorkspaceData}
+                onNavigateScreen={(target) => setScreen(target)}
               />
             </div>
           </div>

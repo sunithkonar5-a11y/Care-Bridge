@@ -233,3 +233,90 @@ export interface LoginChallengeResponse {
   resend_cooldown_seconds?: number | null;
   message: string;
 }
+
+export type VoiceIntentType =
+  | "medical_history"
+  | "previous_visit"
+  | "allergy_query"
+  | "tests_query"
+  | "record_allergy"
+  | "record_visit"
+  | "correction"
+  | "doctor_briefing"
+  | "navigation"
+  | "emergency"
+  | "help"
+  | "general";
+
+export type VoiceActionType =
+  | "add_allergy"
+  | "add_visit"
+  | "update_visit_medicine"
+  | "remove_visit_medicine";
+
+export interface VoiceConversationTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface VoiceProposedAction {
+  action_type: VoiceActionType;
+  summary_text: string;
+  hospital_name?: string | null;
+  visit_date?: string | null;
+  diagnosis?: string | null;
+  allergies: string[];
+  medicines: Medicine[];
+  tests: MedicalTest[];
+  target_visit_id?: number | null;
+  old_medicine_name?: string | null;
+  new_medicine_name?: string | null;
+  new_dosage?: string | null;
+  missing_fields: string[];
+}
+
+export interface VoiceAssistantResponse {
+  intent: VoiceIntentType;
+  language: Language;
+  reply_text: string;
+  requires_confirmation: boolean;
+  proposed_action?: VoiceProposedAction | null;
+  briefing?: DoctorBriefing | null;
+  safety_alerts: SafetyAlert[];
+  recalled_memory_used: boolean;
+  navigation_target?: AppScreen | null;
+  next_context?: Record<string, unknown> | null;
+  disclaimer: string;
+}
+
+export interface VoiceConfirmRequest {
+  confirmed: boolean;
+  action_type: VoiceActionType;
+  language: Language;
+  hospital_name?: string | null;
+  visit_date?: string | null;
+  diagnosis?: string | null;
+  allergies: string[];
+  medicines: Medicine[];
+  tests: MedicalTest[];
+  target_visit_id?: number | null;
+  old_medicine_name?: string | null;
+  new_medicine_name?: string | null;
+  new_dosage?: string | null;
+}
+
+export interface VoiceConfirmResponse {
+  status: "saved" | "corrected" | "cancelled";
+  message: string;
+  saved_visit_id?: number | null;
+  saved_allergies: string[];
+  safety_alerts: SafetyAlert[];
+}
+
+export interface VoiceTranscribeResponse {
+  transcript: string;
+  language: Language;
+  detected_language?: string | null;
+  model: string;
+  duration_seconds?: number | null;
+}

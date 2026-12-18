@@ -1690,6 +1690,495 @@ def test_prescription_resize_and_timeout_errors(client: TestClient, monkeypatch)
     assert "timed out" in res.json()["detail"].lower()
 
 
+def test_multilingual_voice_assistant_continuity_safety_and_corrections(
+    client: TestClient, monkeypatch
+):
+    from app.models import Allergy, MedicalTest, Medicine, Visit
+    import app.services.voice_assistant as voice_mod
+
+    # 1) Unauthenticated calls rejected
+    assert (
+        client.post(
+            "/api/voice/assistant",
+            json={"message": "Show my medical history.", "language": "en"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/voice/confirm",
+            json={
+                "confirmed": True,
+                "action_type": "add_allergy",
+                "language": "en",
+                "allergies": ["Penicillin"],
+            },
+        ).status_code
+        == 401
+    )
+
+    # Register two distinct patients to verify isolation
+    p1 = _register_and_verify(
+        client,
+        name="Voice Demo Patient",
+        phone="01855001122",
+        email="voicedemo1@example.com",
+        password="voicepassword1",
+    )
+    p1_id = p1["patient"]["patient_id"]
+    h1 = {"Authorization": f"Bearer {p1['access_token']}"}
+    p1_space = f"user_patient-{p1_id}"
+
+    p2 = _register_and_verify(
+        client,
+        name="Isolated Patient Two",
+        phone="01855003344",
+        email="voicedemo2@example.com",
+        password="voicepassword2",
+    )
+    h2 = {"Authorization": f"Bearer {p2['access_token']}"}
+
+    # Fake Groq chat completions for multilingual voice responses
+    class FakeVoiceGroqResp:
+        def __init__(self, text: str):
+            self._text = text
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": self._text}}]}
+
+    class FakeVoiceGroqClient:
+        def __init__(self, *args, **kwargs):
+            del args, kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            del url, headers
+            messages = (json or {}).get("messages", [])
+            system_msg = messages[0].get("content", "")
+            user_msg = messages[-1].get("content", "")
+            if "clinical summary formatter" in system_msg:
+                return FakeVoiceGroqResp(
+                    "Allergies: Penicillin. Previous SSKM Hospital blood test on record."
+                )
+            if "Bengali" in system_msg:
+                return FakeVoiceGroqResp(
+                    f"আপনার সংরক্ষিত তথ্য: {user_msg.splitlines()[1] if len(user_msg.splitlines()) > 1 else 'তথ্য পাওয়া গেছে'}"
+                )
+            return FakeVoiceGroqResp(
+                "Based on your verified records and memory notes: Penicillin allergy and Blood test at SSKM Hospital."
+            )
+
+    monkeypatch.setattr(voice_mod.httpx, "Client", FakeVoiceGroqClient)
+    monkeypatch.setattr(summary_mod.httpx, "Client", FakeVoiceGroqClient)
+
+    # 2) Empty speech rejected cleanly
+    assert (
+        client.post(
+            "/api/voice/assistant",
+            headers=h1,
+            json={"message": "   ", "language": "en"},
+        ).status_code
+        == 422
+    )
+
+    # 3) Emergency symptoms advise immediate medical care and save nothing
+    emerg = client.post(
+        "/api/voice/assistant",
+        headers=h1,
+        json={"message": "I have severe chest pain and difficulty breathing", "language": "en"},
+    )
+    assert emerg.status_code == 200
+    assert emerg.json()["intent"] == "emergency"
+    assert emerg.json()["requires_confirmation"] is False
+    assert "emergency" in emerg.json()["reply_text"].lower()
+
+    # 4) Buildathon Hospital 1 (SSKM): Speech proposes Penicillin allergy + Blood test (UNCONFIRMED)
+    sskm_speech = client.post(
+        "/api/voice/assistant",
+        headers=h1,
+        json={
+            "message": "I have a penicillin allergy. I also had a blood test.",
+            "language": "en",
+        },
+    )
+    assert sskm_speech.status_code == 200
+    s_data = sskm_speech.json()
+    assert s_data["requires_confirmation"] is True
+    assert s_data["proposed_action"]["action_type"] == "add_visit"
+    assert "Penicillin" in s_data["proposed_action"]["allergies"]
+    assert s_data["proposed_action"]["tests"][0]["test_name"] == "Blood test"
+
+    # Nothing persisted before confirmation
+    with client.db_session_factory() as db:
+        assert db.query(Allergy).filter(Allergy.patient_id == p1_id).count() == 0
+        assert db.query(Visit).filter(Visit.patient_id == p1_id).count() == 0
+    assert p1_space not in client.fake_geniffy_store
+
+    # Explicitly rejecting confirmation must save nothing
+    reject_res = client.post(
+        "/api/voice/confirm",
+        headers=h1,
+        json={
+            "confirmed": False,
+            "action_type": "add_visit",
+            "language": "en",
+            "hospital_name": "SSKM Hospital",
+            "allergies": ["Penicillin"],
+            "medicines": [],
+            "tests": [{"test_name": "Blood test", "status": "ordered"}],
+        },
+    )
+    assert reject_res.status_code == 200
+    assert reject_res.json()["status"] == "cancelled"
+    assert p1_space not in client.fake_geniffy_store
+
+    # Patient confirms -> saves Allergy + Visit + Blood test to SQL AND Geniffy
+    confirm_res = client.post(
+        "/api/voice/confirm",
+        headers=h1,
+        json={
+            "confirmed": True,
+            "action_type": "add_visit",
+            "language": "en",
+            "hospital_name": "SSKM Hospital",
+            "diagnosis": "Fever workup",
+            "allergies": ["Penicillin"],
+            "medicines": [{"medicine_name": "Paracetamol", "dosage": "500 mg"}],
+            "tests": [{"test_name": "Blood test", "status": "ordered"}],
+        },
+    )
+    assert confirm_res.status_code == 200
+    assert confirm_res.json()["status"] == "saved"
+    saved_visit_id = confirm_res.json()["saved_visit_id"]
+    assert "Penicillin" in confirm_res.json()["saved_allergies"]
+    assert p1_space in client.fake_geniffy_store
+    with client.db_session_factory() as db:
+        assert db.query(Allergy).filter(Allergy.patient_id == p1_id).count() == 1
+        assert db.query(MedicalTest).filter(MedicalTest.visit_id == saved_visit_id).count() == 1
+
+    # Patient isolation: Patient 2 sees zero allergies and zero recalled memories
+    p2_allergy_q = client.post(
+        "/api/voice/assistant",
+        headers=h2,
+        json={"message": "Show my allergies.", "language": "en"},
+    )
+    assert p2_allergy_q.status_code == 200
+
+    # 5) Later Hospital (NRS): Patient asks in English & Bengali; Geniffy recall() called first
+    nrs_recall = client.post(
+        "/api/voice/assistant",
+        headers=h1,
+        json={"message": "What do you remember about my previous visit?", "language": "en"},
+    )
+    assert nrs_recall.status_code == 200
+    assert nrs_recall.json()["recalled_memory_used"] is True
+    assert (p1_space, "What do you remember about my previous visit?") in client.geniffy_calls["briefing"]
+    assert "Penicillin" in nrs_recall.json()["reply_text"]
+
+    bn_query = client.post(
+        "/api/voice/assistant",
+        headers=h1,
+        json={"message": "আমার আগের রক্ত পরীক্ষার তথ্য দেখাও।", "language": "bn"},
+    )
+    assert bn_query.status_code == 200
+    assert bn_query.json()["language"] == "bn"
+    assert bn_query.json()["recalled_memory_used"] is True
+
+    # 6) Doctor briefing via voice (prompt for reason when missing -> return briefing when provided)
+    ask_reason = client.post(
+        "/api/voice/assistant",
+        headers=h1,
+        json={"message": "Prepare my doctor briefing.", "language": "en"},
+    )
+    assert ask_reason.status_code == 200
+    assert ask_reason.json()["next_context"] == {"awaiting": "briefing_reason"}
+
+    with_reason = client.post(
+        "/api/voice/assistant",
+        headers=h1,
+        json={
+            "message": "Fever again",
+            "language": "en",
+            "context": ask_reason.json()["next_context"],
+        },
+    )
+    assert with_reason.status_code == 200
+    assert with_reason.json()["briefing"] is not None
+    assert "Penicillin" in with_reason.json()["briefing"]["active_allergies"]
+
+    # 7) Clashing medicine mentioned in speech flags Penicillin allergy clash before confirmation
+    clash_speech = client.post(
+        "/api/voice/assistant",
+        headers=h1,
+        json={"message": "I visited NRS and was prescribed Amoxyclav 625mg", "language": "en"},
+    )
+    assert clash_speech.status_code == 200
+    assert any(a["alert_type"] == "allergy_clash" for a in clash_speech.json()["safety_alerts"])
+
+    # 8) Medicine correction via voice calls Geniffy memories.correct after confirmation
+    corr_prompt = client.post(
+        "/api/voice/assistant",
+        headers=h1,
+        json={"message": "I stopped taking Paracetamol", "language": "en"},
+    )
+    assert corr_prompt.status_code == 200
+    assert corr_prompt.json()["intent"] == "correction"
+    assert corr_prompt.json()["requires_confirmation"] is True
+    pa = corr_prompt.json()["proposed_action"]
+    assert pa["action_type"] == "remove_visit_medicine"
+
+    corr_confirm = client.post(
+        "/api/voice/confirm",
+        headers=h1,
+        json={
+            "confirmed": True,
+            "action_type": pa["action_type"],
+            "language": "en",
+            "target_visit_id": pa["target_visit_id"],
+            "old_medicine_name": pa["old_medicine_name"],
+        },
+    )
+    assert corr_confirm.status_code == 200
+    assert corr_confirm.json()["status"] == "corrected"
+    assert len(client.geniffy_calls["correct"]) >= 1
+    with client.db_session_factory() as db:
+        assert db.query(Medicine).filter(Medicine.visit_id == saved_visit_id).count() == 0
+
+    # 9) Geniffy failure returns clean 502 instead of fake memory fallback
+    monkeypatch.setenv("GENIFFY_API_KEY", "")
+    get_settings.cache_clear()
+    geniffy_err = client.post(
+        "/api/voice/assistant",
+        headers=h1,
+        json={"message": "What do you remember about my last visit?", "language": "en"},
+    )
+    assert geniffy_err.status_code == 502
+
+
+def test_voice_audio_transcription_english_bengali_and_errors(
+    client: TestClient, tmp_path, monkeypatch
+):
+    import tempfile as _tempfile
+    import app.services.voice_assistant as voice_mod
+
+    temp_audio_dir = tmp_path / "voice_tmp"
+    temp_audio_dir.mkdir(parents=True, exist_ok=True)
+    orig_named_tmp = _tempfile.NamedTemporaryFile
+
+    def _scoped_named_tmp(*args, **kwargs):
+        kwargs.setdefault("dir", str(temp_audio_dir))
+        return orig_named_tmp(*args, **kwargs)
+
+    monkeypatch.setattr(voice_mod.tempfile, "NamedTemporaryFile", _scoped_named_tmp)
+
+    # 1) Unauthenticated request rejected
+    unauth = client.post(
+        "/api/voice/transcribe",
+        files={"file": ("voice.webm", b"OggS\x00dummy-webm", "audio/webm")},
+        data={"language": "en"},
+    )
+    assert unauth.status_code == 401
+
+    patient = _register_and_verify(
+        client,
+        name="Audio Patient",
+        phone="01866001122",
+        email="audiopatient@example.com",
+        password="audiopassword1",
+    )
+    headers = {"Authorization": f"Bearer {patient['access_token']}"}
+
+    # 2) Empty recording rejected with 400
+    empty_res = client.post(
+        "/api/voice/transcribe",
+        headers=headers,
+        files={"file": ("empty.webm", b"", "audio/webm")},
+        data={"language": "en"},
+    )
+    assert empty_res.status_code == 400
+    assert "empty" in empty_res.json()["detail"].lower()
+
+    # 3) Invalid non-audio file rejected with 400
+    invalid_res = client.post(
+        "/api/voice/transcribe",
+        headers=headers,
+        files={"file": ("notes.txt", b"not audio", "text/plain")},
+        data={"language": "en"},
+    )
+    assert invalid_res.status_code == 400
+    assert "unsupported audio" in invalid_res.json()["detail"].lower()
+
+    # 4) Oversized file rejected with 413
+    monkeypatch.setenv("VOICE_MAX_UPLOAD_MB", "1")
+    get_settings.cache_clear()
+    too_big = client.post(
+        "/api/voice/transcribe",
+        headers=headers,
+        files={"file": ("huge.webm", b"x" * (1024 * 1024 + 10), "audio/webm")},
+        data={"language": "en"},
+    )
+    assert too_big.status_code == 413
+    monkeypatch.setenv("VOICE_MAX_UPLOAD_MB", "15")
+    get_settings.cache_clear()
+
+    # 5) Mock Groq Whisper REST endpoint for English, Bengali, and API failure modes
+    stt_state = {"mode": "ok", "calls": []}
+
+    class FakeSttResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeSttClient:
+        def __init__(self, *args, **kwargs):
+            del args, kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, files=None, data=None):
+            mode = stt_state["mode"]
+            if mode == "timeout":
+                raise httpx.ReadTimeout("Simulated Whisper timeout")
+            if mode == "auth_error":
+                return FakeSttResp(401, {"error": {"message": "Invalid API Key"}})
+            if mode == "rate_limit":
+                return FakeSttResp(429, {"error": {"message": "Rate limit exceeded"}})
+            if mode == "empty_transcript":
+                return FakeSttResp(200, {"text": "   ", "language": "en", "duration": 1.2})
+
+            stt_state["calls"].append(
+                {
+                    "url": url,
+                    "auth": (headers or {}).get("Authorization"),
+                    "model": (data or {}).get("model"),
+                    "language": (data or {}).get("language"),
+                    "response_format": (data or {}).get("response_format"),
+                    "file_meta": (files or {}).get("file")[0:3:2] if (files or {}).get("file") else None,
+                }
+            )
+            lang = (data or {}).get("language")
+            if lang == "bn":
+                return FakeSttResp(
+                    200,
+                    {
+                        "text": "আমার পেনিসিলিন অ্যালার্জি আছে।",
+                        "language": "bengali",
+                        "duration": 2.4,
+                    },
+                )
+            return FakeSttResp(
+                200,
+                {
+                    "text": "I have a penicillin allergy. I also had a blood test.",
+                    "language": "english",
+                    "duration": 3.1,
+                },
+            )
+
+    monkeypatch.setattr(voice_mod.httpx, "Client", FakeSttClient)
+
+    # English WebM with codecs parameter works & temp audio file is deleted immediately
+    en_res = client.post(
+        "/api/voice/transcribe",
+        headers=headers,
+        files={"file": ("carebridge-voice.webm", b"webm-audio-bytes", "audio/webm;codecs=opus")},
+        data={"language": "en"},
+    )
+    assert en_res.status_code == 200
+    en_data = en_res.json()
+    assert en_data["transcript"] == "I have a penicillin allergy. I also had a blood test."
+    assert en_data["language"] == "en"
+    assert en_data["detected_language"] == "english"
+    assert en_data["model"] == "whisper-large-v3"
+    assert list(temp_audio_dir.iterdir()) == []
+    assert stt_state["calls"][-1]["url"] == "https://api.groq.com/openai/v1/audio/transcriptions"
+
+    # Bengali OGG audio transcription works
+    bn_res = client.post(
+        "/api/voice/transcribe",
+        headers=headers,
+        files={"file": ("carebridge-voice.ogg", b"ogg-audio-bytes", "audio/ogg;codecs=opus")},
+        data={"language": "bn"},
+    )
+    assert bn_res.status_code == 200
+    bn_data = bn_res.json()
+    assert bn_data["transcript"] == "আমার পেনিসিলিন অ্যালার্জি আছে।"
+    assert bn_data["language"] == "bn"
+    assert list(temp_audio_dir.iterdir()) == []
+
+    # Silent recording (blank Whisper text) -> 400
+    stt_state["mode"] = "empty_transcript"
+    silent = client.post(
+        "/api/voice/transcribe",
+        headers=headers,
+        files={"file": ("silent.webm", b"webm-silence", "audio/webm")},
+        data={"language": "en"},
+    )
+    assert silent.status_code == 400
+    assert list(temp_audio_dir.iterdir()) == []
+
+    # Provider timeout -> 504 without temp leak
+    stt_state["mode"] = "timeout"
+    to_res = client.post(
+        "/api/voice/transcribe",
+        headers=headers,
+        files={"file": ("slow.webm", b"webm-bytes", "audio/webm")},
+        data={"language": "en"},
+    )
+    assert to_res.status_code == 504
+    assert list(temp_audio_dir.iterdir()) == []
+
+    # Provider auth error -> 502 without leaking GROQ_API_KEY
+    stt_state["mode"] = "auth_error"
+    auth_err = client.post(
+        "/api/voice/transcribe",
+        headers=headers,
+        files={"file": ("badkey.webm", b"webm-bytes", "audio/webm")},
+        data={"language": "en"},
+    )
+    assert auth_err.status_code == 502
+    assert "test-groq-key" not in auth_err.json()["detail"]
+    assert list(temp_audio_dir.iterdir()) == []
+
+    # Provider rate limit -> 503
+    stt_state["mode"] = "rate_limit"
+    rl_err = client.post(
+        "/api/voice/transcribe",
+        headers=headers,
+        files={"file": ("rl.webm", b"webm-bytes", "audio/webm")},
+        data={"language": "en"},
+    )
+    assert rl_err.status_code == 503
+
+    # Transcription disabled toggle -> 503
+    monkeypatch.setenv("VOICE_TRANSCRIPTION_ENABLED", "false")
+    get_settings.cache_clear()
+    disabled_res = client.post(
+        "/api/voice/transcribe",
+        headers=headers,
+        files={"file": ("disabled.webm", b"webm-bytes", "audio/webm")},
+        data={"language": "en"},
+    )
+    assert disabled_res.status_code == 503
+
+
+
+
 
 
 

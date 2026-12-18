@@ -14,6 +14,11 @@ import {
   PrescriptionDocument,
   SafetyCheckResponse,
   Visit,
+  VoiceAssistantResponse,
+  VoiceConfirmRequest,
+  VoiceConfirmResponse,
+  VoiceConversationTurn,
+  VoiceTranscribeResponse,
 } from "@/types/carebridge";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -401,4 +406,43 @@ export async function removePatientAllergy(allergyId: number): Promise<void> {
 
 export function getPrescriptionFileUrl(documentId: number): string {
   return `${API_BASE}/prescriptions/${documentId}/file`;
+}
+
+export async function transcribeVoiceAudio(
+  audioBlob: Blob,
+  filename: string,
+  language: Language
+): Promise<VoiceTranscribeResponse> {
+  const formData = new FormData();
+  formData.append("file", audioBlob, filename);
+  formData.append("language", language);
+  return apiFetch<VoiceTranscribeResponse>(
+    "/api/voice/transcribe",
+    {
+      method: "POST",
+      body: formData,
+    },
+    60000
+  );
+}
+
+export async function sendVoiceAssistantMessage(payload: {
+  message: string;
+  language: Language;
+  context?: Record<string, unknown> | null;
+  history?: VoiceConversationTurn[];
+}): Promise<VoiceAssistantResponse> {
+  return apiFetch<VoiceAssistantResponse>("/api/voice/assistant", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function confirmVoiceAction(
+  payload: VoiceConfirmRequest
+): Promise<VoiceConfirmResponse> {
+  return apiFetch<VoiceConfirmResponse>("/api/voice/confirm", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
