@@ -64,7 +64,7 @@ export function AlertsMemoryPanel({
                 <AlertTriangle className="w-4 h-4 text-allergy-accent cb-alert-icon-pulse shrink-0 mt-0.5" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="cb-badge px-1.5 py-0.5 bg-allergy-accent text-white uppercase tracking-wider">
+                    <span className="cb-badge px-1.5 py-0.5 bg-allergy-accent text-white uppercase tracking-[0.06em] shadow-xs">
                       Clash
                     </span>
                     {alert.item && (
@@ -93,7 +93,7 @@ export function AlertsMemoryPanel({
               <div className="flex items-start gap-2.5">
                 <Repeat className="w-4 h-4 text-caution-accent shrink-0 mt-0.5" />
                 <div className="min-w-0 flex-1 space-y-1">
-                  <span className="cb-badge px-1.5 py-0.5 bg-caution-badge text-white uppercase tracking-wider">
+                  <span className="cb-badge px-1.5 py-0.5 bg-caution-badge text-white uppercase tracking-[0.06em] shadow-xs">
                     30-day Repeat Test
                   </span>
                   <p className="text-sm font-bold text-caution-text break-words">{alert.title}</p>

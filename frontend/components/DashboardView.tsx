@@ -183,15 +183,15 @@ export function DashboardView({
       {(heroBriefing?.allergy_alert_banner || alertCount > 0) && (
         <div
           role="alert"
-          className="cb-alert-enter rounded-card border-2 border-allergy-accent bg-allergy-bg px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+          className="cb-alert-enter rounded-card border-2 border-allergy-accent bg-allergy-bg px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-card"
         >
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-allergy-accent text-white flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+            <div className="w-8 h-8 rounded-full bg-allergy-accent text-white ring-2 ring-allergy-pill shadow-xs flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
               <AlertTriangle className="w-4 h-4 cb-alert-icon-pulse" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="cb-badge px-2 py-0.5 bg-allergy-accent text-white uppercase tracking-wider">
+                <span className="cb-badge px-2 py-0.5 bg-allergy-accent text-white uppercase tracking-[0.06em] shadow-xs">
                   {t(lang, "allergyAlert")}
                 </span>
                 {alertCount > 0 && (
@@ -200,7 +200,7 @@ export function DashboardView({
                   </span>
                 )}
               </div>
-              <p className="text-sm font-bold text-allergy-strong mt-1 break-words">
+              <p className="text-sm font-bold text-allergy-strong mt-1 break-words leading-snug">
                 {heroBriefing?.allergy_alert_banner ||
                   "Medication clashes with a recorded patient allergy. Review before prescribing."}
               </p>
@@ -209,7 +209,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={onOpenAlerts}
-            className="cb-interactive self-start sm:self-center inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-control bg-surface border border-allergy-border text-xs font-bold text-allergy-text hover:bg-allergy-pill cursor-pointer shrink-0 no-print"
+            className="cb-interactive self-start sm:self-center inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-control bg-surface border border-allergy-border text-xs font-bold text-allergy-text hover:bg-allergy-pill hover:border-allergy-accent/60 shadow-xs cursor-pointer shrink-0 no-print"
           >
             <span>{t(lang, "alertsAndMemory")}</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -247,9 +247,9 @@ export function DashboardView({
         className="cb-card overflow-hidden"
       >
         {/* Sheet Header */}
-        <div className="px-4 sm:px-6 py-4 border-b border-border flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="px-4 sm:px-6 py-4 border-b border-border bg-gradient-to-b from-surface to-surface-subtle/40 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-control bg-ink text-white flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-control bg-ink text-white shadow-xs ring-1 ring-ink/10 flex items-center justify-center shrink-0">
               <Sparkles className="w-4 h-4 text-clinical-teal-border" />
             </div>
             <div className="min-w-0">
@@ -300,7 +300,7 @@ export function DashboardView({
 
         {/* Prominent Allergy Strip */}
         <div className="px-4 sm:px-6 py-3 bg-surface-subtle border-b border-border flex items-center gap-2 flex-wrap">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted mr-1">
+          <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted mr-1">
             {t(lang, "allergyLabel")}:
           </span>
           {heroAllergyNames.length > 0 ? (
@@ -330,7 +330,7 @@ export function DashboardView({
               <div className="h-4 w-2/3 rounded bg-surface-muted" />
             </div>
           ) : (
-            <p className="max-w-[70ch] text-[15px] sm:text-base text-ink leading-relaxed font-medium">
+            <p className="max-w-[68ch] text-[15px] sm:text-base text-ink leading-[1.68] font-medium">
               {briefingText}
             </p>
           )}
@@ -340,12 +340,12 @@ export function DashboardView({
         <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border bg-surface-subtle/40">
           {/* Active Medicines */}
           <div className="px-4 sm:px-6 py-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5 mb-2">
+            <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted flex items-center gap-1.5 mb-2">
               <Pill className="w-3.5 h-3.5 text-verified-accent" />
               <span>{t(lang, "currentMedicinesLabel")}</span>
             </p>
             {medEntries.length > 0 ? (
-              <ul className="space-y-1 text-xs">
+              <ul className="space-y-1.5 text-xs">
                 {medEntries.map(([medName, dosage]) => (
                   <li key={medName} className="flex items-baseline justify-between gap-2">
                     <span className="font-semibold text-ink truncate">{medName}</span>
@@ -364,7 +364,7 @@ export function DashboardView({
 
           {/* Recent Test */}
           <div className="px-4 sm:px-6 py-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5 mb-2">
+            <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted flex items-center gap-1.5 mb-2">
               <FlaskConical className="w-3.5 h-3.5 text-clinical-teal" />
               <span>{t(lang, "recentTestLabel")}</span>
             </p>
@@ -400,7 +400,7 @@ export function DashboardView({
 
           {/* Follow-up & Continuity */}
           <div className="px-4 sm:px-6 py-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5 mb-2">
+            <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted flex items-center gap-1.5 mb-2">
               <Clock className="w-3.5 h-3.5 text-clinical-blue" />
               <span>{t(lang, "nextFollowUp")}</span>
             </p>
@@ -466,7 +466,7 @@ export function DashboardView({
                       )
                     }
                     aria-expanded={isExpanded}
-                    className="w-full text-left px-4 sm:px-6 py-4 hover:bg-surface-subtle/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-clinical-blue"
+                    className="w-full text-left px-4 sm:px-6 py-4 hover:bg-surface-subtle/75 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-clinical-blue"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div className="min-w-0 space-y-1">
@@ -524,9 +524,9 @@ export function DashboardView({
                   </button>
 
                   {isExpanded && (
-                    <div className="cb-alert-enter px-4 sm:px-6 pb-5 pt-2 bg-surface-subtle/40 border-t border-border grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="cb-alert-enter px-4 sm:px-6 pb-5 pt-3 bg-surface-subtle/45 border-t border-border grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted mb-2 flex items-center gap-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted mb-2 flex items-center gap-1.5">
                           <Pill className="w-3.5 h-3.5 text-verified-accent" />
                           <span>Prescribed Medicines</span>
                         </p>
@@ -563,7 +563,7 @@ export function DashboardView({
                       </div>
 
                       <div>
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted mb-2 flex items-center gap-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted mb-2 flex items-center gap-1.5">
                           <FlaskConical className="w-3.5 h-3.5 text-clinical-teal" />
                           <span>Diagnostics &amp; Notes</span>
                         </p>

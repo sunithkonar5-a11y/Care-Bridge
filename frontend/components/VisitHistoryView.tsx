@@ -213,22 +213,22 @@ export function VisitHistoryView({
             const { clashingMeds, repeatTests } = getVisitSeverities(visit);
 
             return (
-              <div key={visit.visit_id} className="relative">
+              <div key={visit.visit_id} className="relative group">
                 <span
                   aria-hidden="true"
-                  className={`absolute -left-5 sm:-left-6 top-5 w-6 h-6 rounded-full border-4 border-canvas shadow-xs flex items-center justify-center ${nodeClass}`}
+                  className={`absolute -left-5 sm:-left-6 top-5 w-6 h-6 rounded-full border-4 border-canvas shadow-xs flex items-center justify-center transition-transform duration-150 group-hover:scale-105 motion-reduce:transform-none ${nodeClass}`}
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-white" />
                 </span>
 
                 <div
-                  className={`cb-card overflow-hidden ${
+                  className={`cb-card cb-card-interactive overflow-hidden ${
                     clashingMeds.length > 0 ? "border-allergy-border" : ""
                   }`}
                 >
-                  <div className="px-4 sm:px-5 py-3 bg-surface-subtle border-b border-border flex flex-wrap items-center justify-between gap-2">
+                  <div className="px-4 sm:px-5 py-3 bg-surface-subtle/85 border-b border-border flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="cb-data cb-badge px-2.5 py-1 rounded-full bg-surface border border-border-strong text-ink">
+                      <span className="cb-data cb-badge px-2.5 py-1 rounded-full bg-surface border border-border-strong/70 text-ink shadow-2xs">
                         {datePill.full}
                       </span>
                       <span className="cb-badge px-2.5 py-1 bg-clinical-blue-soft border border-clinical-blue-border text-clinical-blue">
@@ -236,7 +236,9 @@ export function VisitHistoryView({
                         <span>{visit.hospital_name}</span>
                       </span>
                       {idx === 0 && (
-                        <span className="cb-badge px-2 py-0.5 bg-ink text-white">Latest</span>
+                        <span className="cb-badge px-2 py-0.5 bg-ink text-white tracking-wide shadow-2xs">
+                          Latest
+                        </span>
                       )}
                       {switchedHospital && (
                         <span className="cb-badge px-2 py-0.5 bg-clinical-teal-soft border border-clinical-teal-border text-clinical-teal-ink">
@@ -322,23 +324,23 @@ export function VisitHistoryView({
                     </div>
 
                     {isExpanded && (
-                      <div className="cb-alert-enter pt-3 border-t border-border grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      <div className="cb-alert-enter pt-3.5 border-t border-border grid grid-cols-1 lg:grid-cols-2 gap-4">
                         <div>
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5 mb-2">
+                          <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted flex items-center gap-1.5 mb-2">
                             <Pill className="w-3.5 h-3.5 text-verified-accent" />
                             <span>Prescribed Medicines</span>
                           </p>
                           {visit.medicines.length === 0 ? (
                             <p className="cb-caption">No medicines recorded.</p>
                           ) : (
-                            <ul className="divide-y divide-border border border-border rounded-control bg-surface-subtle/50">
+                            <ul className="divide-y divide-border border border-border rounded-control bg-surface-subtle/40 overflow-hidden">
                               {visit.medicines.map((m, i) => {
                                 const isClash = clashingMeds.includes(m.medicine_name);
                                 return (
                                   <li
                                     key={i}
-                                    className={`px-3 py-2 text-xs flex flex-wrap items-baseline justify-between gap-2 ${
-                                      isClash ? "bg-allergy-bg/70" : ""
+                                    className={`px-3 py-2 text-xs flex flex-wrap items-baseline justify-between gap-2 transition-colors ${
+                                      isClash ? "bg-allergy-bg/75" : "hover:bg-surface-subtle/70"
                                     }`}
                                   >
                                     <span
@@ -361,7 +363,7 @@ export function VisitHistoryView({
                         </div>
 
                         <div>
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5 mb-2">
+                          <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted flex items-center gap-1.5 mb-2">
                             <FlaskConical className="w-3.5 h-3.5 text-clinical-teal" />
                             <span>Diagnostics &amp; Notes</span>
                           </p>
@@ -423,7 +425,7 @@ export function VisitHistoryView({
           role="dialog"
           aria-modal="true"
           aria-labelledby="visit-modal-title"
-          className="fixed inset-0 z-50 cb-backdrop bg-ink/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 cb-backdrop bg-ink/50 flex items-center justify-center p-4"
         >
           <div className="bg-surface cb-modal-panel w-full max-w-lg max-h-[90dvh] flex flex-col rounded-card border border-border shadow-elevated overflow-hidden">
             <div className="px-4 sm:px-5 py-4 border-b border-border bg-surface-subtle flex items-center justify-between gap-3 shrink-0">

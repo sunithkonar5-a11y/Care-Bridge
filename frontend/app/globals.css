@@ -9,10 +9,10 @@
   --color-border: #E5E2DA;
   --color-border-strong: #949086;
 
-  /* Deep Charcoal Ink Scale */
-  --color-ink: #18181B;
-  --color-ink-secondary: #3F3F46;
-  --color-ink-muted: #52525B;
+  /* Deep High-Contrast Slate Ink Scale */
+  --color-ink: #0F172A;
+  --color-ink-secondary: #334155;
+  --color-ink-muted: #475569;
 
   /* Clinical Trust Navy-Blue & Calm Medical Teal */
   --color-clinical-blue: #0F4C81;
@@ -57,8 +57,8 @@
   --color-care-blue-soft: #F0F6FC;
   --color-care-bg: #FAF9F6;
   --color-care-border: #E5E2DA;
-  --color-care-text: #18181B;
-  --color-care-muted: #52525B;
+  --color-care-text: #0F172A;
+  --color-care-muted: #475569;
   --color-care-green: #059669;
   --color-care-green-soft: #ECFDF5;
   --color-care-red: #DC2626;
@@ -72,9 +72,10 @@
   --radius-control: 0.625rem;
   --radius-badge: 0.4375rem;
 
-  /* Editorial Elevation Shadows */
-  --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.04), 0 4px 16px rgba(24, 24, 27, 0.025);
-  --shadow-elevated: 0 14px 36px rgba(24, 24, 27, 0.09), 0 2px 8px rgba(24, 24, 27, 0.04);
+  /* Editorial Layered Elevation Shadows */
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px -2px rgba(15, 23, 42, 0.035);
+  --shadow-card-hover: 0 2px 6px rgba(15, 23, 42, 0.055), 0 12px 28px -4px rgba(15, 23, 42, 0.065);
+  --shadow-elevated: 0 20px 44px -8px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.06);
 
   /* Timing Curves */
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
@@ -137,10 +138,27 @@
     box-shadow: var(--shadow-card);
   }
 
+  .cb-card-interactive {
+    transition: border-color 160ms var(--ease-standard), box-shadow 180ms var(--ease-standard);
+  }
+
+  @media (hover: hover) {
+    .cb-card-interactive:hover {
+      border-color: var(--color-border-strong);
+      box-shadow: var(--shadow-card-hover);
+    }
+  }
+
   .cb-card-subtle {
     background-color: var(--color-surface-subtle);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-control);
+  }
+
+  .cb-glass-bar {
+    background-color: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(12px) saturate(1.15);
+    -webkit-backdrop-filter: blur(12px) saturate(1.15);
   }
 
   /* Editorial Typography Scale */
@@ -198,6 +216,8 @@
   .cb-data {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    letter-spacing: -0.01em;
   }
 
   /* Form Controls (16px on mobile prevents iOS auto-zoom) */
@@ -259,7 +279,7 @@
   }
 
   .cb-btn-primary:active:not(:disabled) {
-    transform: scale(0.97);
+    transform: scale(0.99);
   }
 
   .cb-btn-primary:focus-visible {
@@ -290,11 +310,12 @@
     .cb-btn-secondary:hover:not(:disabled) {
       background-color: var(--color-surface-subtle);
       border-color: #78736A;
+      transform: translate3d(0, -0.5px, 0);
     }
   }
 
   .cb-btn-secondary:active:not(:disabled) {
-    transform: scale(0.97);
+    transform: scale(0.99);
   }
 
   .cb-btn-secondary:focus-visible {
@@ -323,11 +344,12 @@
   @media (hover: hover) {
     .cb-btn-soft:hover:not(:disabled) {
       background-color: #E0EEFA;
+      transform: translate3d(0, -0.5px, 0);
     }
   }
 
   .cb-btn-soft:active:not(:disabled) {
-    transform: scale(0.97);
+    transform: scale(0.99);
   }
 
   .cb-btn-soft:focus-visible {
@@ -336,11 +358,11 @@
   }
 
   .cb-interactive {
-    transition: transform 140ms var(--ease-standard), opacity 140ms var(--ease-standard), background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard);
+    transition: transform 140ms var(--ease-standard), opacity 140ms var(--ease-standard), background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), box-shadow 150ms var(--ease-standard);
   }
 
   .cb-interactive:active:not(:disabled) {
-    transform: scale(0.97);
+    transform: scale(0.99);
   }
 
   .cb-interactive:focus-visible {
@@ -367,7 +389,7 @@
   }
 
   .cb-dropzone:active:not(:disabled) {
-    transform: scale(0.985);
+    transform: scale(0.99);
   }
 
   .cb-dropzone:focus-visible {
@@ -377,6 +399,8 @@
 
   /* GPU Enter Animations */
   .cb-backdrop {
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
     animation: cbFadeIn 180ms var(--ease-enter) both;
   }
 
@@ -406,6 +430,7 @@
     background-color: var(--color-allergy-bg);
     border: 1px solid var(--color-allergy-border);
     color: var(--color-allergy-text);
+    box-shadow: 0 1px 2px rgba(153, 27, 27, 0.045), 0 4px 12px rgba(220, 38, 38, 0.035);
   }
 
   .cb-status-verified {
@@ -436,6 +461,7 @@
     border-radius: var(--radius-badge);
     font-size: 0.6875rem;
     line-height: 1.25;
+    letter-spacing: 0.01em;
     font-weight: 600;
   }
 
@@ -513,7 +539,9 @@
 
   .cb-btn-primary:hover:not(:disabled),
   .cb-btn-primary:active:not(:disabled),
+  .cb-btn-secondary:hover:not(:disabled),
   .cb-btn-secondary:active:not(:disabled),
+  .cb-btn-soft:hover:not(:disabled),
   .cb-btn-soft:active:not(:disabled),
   .cb-interactive:active:not(:disabled),
   .cb-dropzone:hover:not(:disabled),

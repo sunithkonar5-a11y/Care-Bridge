@@ -52,7 +52,7 @@ export function ConfirmModal({
           onCancel();
         }
       }}
-      className="fixed inset-0 z-50 cb-backdrop bg-ink/55 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 cb-backdrop bg-ink/55 flex items-center justify-center p-4"
     >
       <div className="bg-surface cb-modal-panel w-full max-w-md rounded-card border border-border shadow-elevated overflow-hidden">
         <div className="px-4 sm:px-5 py-4 border-b border-border bg-surface-subtle flex items-start justify-between gap-3">

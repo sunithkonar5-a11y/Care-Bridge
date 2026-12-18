@@ -128,9 +128,9 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
       {briefing && (
         <div className="cb-card overflow-hidden">
           {/* Editorial Clinical Header */}
-          <div className="px-4 sm:px-6 py-4 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="px-4 sm:px-6 py-4 border-b border-border bg-gradient-to-b from-surface to-surface-subtle/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-control bg-ink text-white flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-control bg-ink text-white shadow-xs ring-1 ring-ink/10 flex items-center justify-center shrink-0">
                 <Sparkles className="w-5 h-5 text-clinical-teal-border" />
               </div>
               <div className="min-w-0">
@@ -179,7 +179,7 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
           {/* 1. Prominent Allergy Badges & Clash Banner */}
           <div className="px-4 sm:px-6 py-3.5 bg-surface-subtle border-b border-border space-y-2.5">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+              <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted">
                 {t(lang, "allergyLabel")}:
               </span>
               {briefing.active_allergies.length > 0 ? (
@@ -208,7 +208,7 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
                 <AlertTriangle className="w-5 h-5 text-allergy-accent cb-alert-icon-pulse shrink-0 mt-0.5" />
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="cb-badge px-2 py-0.5 bg-allergy-accent text-white uppercase tracking-wider">
+                    <span className="cb-badge px-2 py-0.5 bg-allergy-accent text-white uppercase tracking-[0.06em] shadow-xs">
                       {t(lang, "allergyAlert")}
                     </span>
                     {clashAlerts.map((c, idx) =>
@@ -240,13 +240,13 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
           {/* 2. <100-Word Clinical Summary */}
           <div className="px-4 sm:px-6 py-5 border-b border-border bg-surface">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-clinical-blue flex items-center gap-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-clinical-blue flex items-center gap-1.5">
                 <ClipboardList className="w-3.5 h-3.5" />
                 <span>{t(lang, "clinicalBriefingSummary")}</span>
               </p>
               <span className="cb-caption">{t(lang, "doctorBriefingSub")}</span>
             </div>
-            <p className="max-w-[70ch] text-[15px] sm:text-base text-ink leading-relaxed font-medium">
+            <p className="max-w-[68ch] text-[15px] sm:text-base text-ink leading-[1.68] font-medium">
               {briefing.summary_text}
             </p>
           </div>
@@ -254,7 +254,7 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
           {/* 3. Hairline-Divided Clinical Evidence Sections (Zero card-in-card nesting) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-border bg-surface">
             <div className="p-4 sm:p-6">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-2.5">
+              <h2 className="text-xs font-bold uppercase tracking-[0.06em] text-ink-muted mb-2.5">
                 {t(lang, "keyMedicalHistory")}
               </h2>
               <ul className="space-y-1.5 text-xs font-medium text-ink-secondary">
@@ -272,7 +272,7 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
             </div>
 
             <div className="p-4 sm:p-6">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-2.5">
+              <h2 className="text-xs font-bold uppercase tracking-[0.06em] text-ink-muted mb-2.5">
                 {briefing.recent_visit_label || "Recent Visit"}
               </h2>
               <ul className="space-y-1.5 text-xs font-medium text-ink-secondary">
@@ -294,7 +294,7 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
             <div className="grid grid-cols-1 sm:grid-cols-2 border-t border-border divide-y sm:divide-y-0 sm:divide-x divide-border bg-surface">
               {briefing.recent_tests.length > 0 && (
                 <div className="p-4 sm:p-6">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-2.5 flex items-center gap-1.5">
+                  <h2 className="text-xs font-bold uppercase tracking-[0.06em] text-ink-muted mb-2.5 flex items-center gap-1.5">
                     <FlaskConical className="w-3.5 h-3.5 text-clinical-teal" />
                     <span>{t(lang, "recentTestLabel")}</span>
                   </h2>
@@ -315,7 +315,7 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
                     briefing.recent_tests.length === 0 ? "sm:col-span-2" : ""
                   }`}
                 >
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-2.5 flex items-center gap-1.5">
+                  <h2 className="text-xs font-bold uppercase tracking-[0.06em] text-ink-muted mb-2.5 flex items-center gap-1.5">
                     <Brain className="w-3.5 h-3.5 text-clinical-teal" />
                     <span>{t(lang, "recalledMemoryNotes")}</span>
                   </h2>

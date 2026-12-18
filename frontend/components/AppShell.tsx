@@ -261,7 +261,7 @@ export function AppShell({
       {/* Main Column: Sticky Top Bar + Canvas */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Sticky Editorial Top Bar */}
-        <header className="sticky top-0 z-30 h-14 bg-surface/95 backdrop-blur-xs border-b border-border px-3 sm:px-6 flex items-center justify-between gap-2 no-print">
+        <header className="sticky top-0 z-30 h-14 cb-glass-bar border-b border-border px-3 sm:px-6 flex items-center justify-between gap-2 no-print">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -483,7 +483,7 @@ export function AppShell({
       {/* Mobile Bottom Tab Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 bg-surface/95 backdrop-blur-xs border-t border-border min-h-16 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] px-2 sm:px-4 flex items-center justify-around z-30 no-print"
+        className="md:hidden fixed bottom-0 inset-x-0 cb-glass-bar border-t border-border min-h-16 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] px-2 sm:px-4 flex items-center justify-around z-30 no-print"
       >
         <MobileBottomTab
           icon={<Home className="w-5 h-5" />}

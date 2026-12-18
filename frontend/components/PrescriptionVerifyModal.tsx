@@ -160,7 +160,7 @@ export function PrescriptionVerifyModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="verify-modal-title"
-      className="fixed inset-0 z-50 cb-backdrop bg-ink/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5"
+      className="fixed inset-0 z-50 cb-backdrop bg-ink/60 flex items-center justify-center p-2.5 sm:p-5"
     >
       <div className="bg-surface cb-modal-panel w-full max-w-6xl rounded-card border border-border shadow-elevated overflow-hidden h-[92dvh] lg:h-[88dvh] flex flex-col">
         {/* High-Contrast Dark Header Bar */}
@@ -186,7 +186,7 @@ export function PrescriptionVerifyModal({
             type="button"
             onClick={onClose}
             aria-label="Close prescription verification"
-            className="cb-focus-on-dark transition-transform duration-150 active:scale-95 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-badge text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
+            className="cb-focus-on-dark transition-transform duration-150 active:scale-[0.99] min-w-[44px] min-h-[44px] flex items-center justify-center rounded-badge text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>

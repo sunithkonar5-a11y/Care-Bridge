@@ -392,7 +392,7 @@ export default function CareBridgeAppPage() {
           role="dialog"
           aria-modal="true"
           aria-label={t(lang, "alertsAndMemory")}
-          className="fixed inset-0 z-50 cb-backdrop bg-ink/50 backdrop-blur-xs flex justify-end"
+          className="fixed inset-0 z-50 cb-backdrop bg-ink/50 flex justify-end"
         >
           <div className="w-full max-w-md bg-canvas h-full max-h-dvh p-4 flex flex-col cb-drawer-panel shadow-elevated border-l border-border">
             <div className="flex items-center justify-between gap-2 pb-3 mb-2 border-b border-border">
@@ -429,7 +429,7 @@ export default function CareBridgeAppPage() {
           role="dialog"
           aria-modal="true"
           aria-label={t(lang, "addNewVisit")}
-          className="fixed inset-0 z-50 cb-backdrop bg-ink/50 backdrop-blur-xs flex justify-end"
+          className="fixed inset-0 z-50 cb-backdrop bg-ink/50 flex justify-end"
         >
           <div className="w-full max-w-xl bg-canvas h-full max-h-dvh flex flex-col cb-drawer-panel shadow-elevated border-l border-border">
             <div className="px-4 sm:px-6 py-3.5 bg-surface border-b border-border flex items-center justify-between gap-3 shrink-0">
