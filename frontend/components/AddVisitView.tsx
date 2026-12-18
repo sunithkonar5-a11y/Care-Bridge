@@ -17,6 +17,7 @@ import { t } from "@/lib/i18n";
 import {
   checkSafety,
   createVisit,
+  PrescriptionUploadStep,
   uploadAndProcessPrescription,
 } from "@/services/api";
 import {
@@ -65,6 +66,7 @@ export function AddVisitView({
   const [allergiesInput, setAllergiesInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadStep, setUploadStep] = useState<PrescriptionUploadStep>("reading");
   const [error, setError] = useState<string | null>(null);
   const [liveAlerts, setLiveAlerts] = useState<SafetyAlert[]>([]);
 
@@ -169,13 +171,17 @@ export function AddVisitView({
     if (!file) return;
     setError(null);
     setUploading(true);
+    setUploadStep("reading");
     try {
-      const processed = await uploadAndProcessPrescription(file);
+      const processed = await uploadAndProcessPrescription(file, (step) => {
+        setUploadStep(step);
+      });
       onPrescriptionReadyForVerify(processed);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Prescription OCR processing failed");
     } finally {
       setUploading(false);
+      setUploadStep("reading");
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
@@ -236,7 +242,11 @@ export function AddVisitView({
             {uploading ? (
               <div className="flex flex-col items-center gap-2 text-sm font-semibold text-clinical-teal-ink">
                 <Loader2 className="w-6 h-6 animate-spin text-clinical-teal" />
-                <span>Running PaddleOCR &amp; Groq Extraction...</span>
+                <span>
+                  {uploadStep === "extracting"
+                    ? t(lang, "progressFillingForm")
+                    : t(lang, "progressReadingImage")}
+                </span>
               </div>
             ) : (
               <>

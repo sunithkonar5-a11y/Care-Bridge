@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     paddleocr_access_token: str = ""
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
+    groq_vision_model: str = "qwen/qwen3.8-27b"
     geniffy_api_key: str = ""
     demo_mode: bool = False
     demo_patient_token: str = "carebridge-demo-token-cb001"
@@ -70,6 +71,9 @@ class Settings(BaseSettings):
     def has_groq_key(self) -> bool:
         key = self.groq_api_key.strip()
         return bool(key and key != "your_groq_api_key")
+
+    def has_groq_vision_model(self) -> bool:
+        return bool(self.groq_vision_model.strip())
 
     def has_geniffy_key(self) -> bool:
         key = self.geniffy_api_key.strip()

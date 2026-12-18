@@ -319,10 +319,22 @@ class PrescriptionDocumentOut(BaseModel):
     uploaded_at: datetime
 
 
+class PrescriptionReextractRequest(BaseModel):
+    extracted_text: str = Field(..., min_length=1, max_length=50000)
+
+    @field_validator("extracted_text")
+    @classmethod
+    def check_extracted_text(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Prescription text cannot be empty.")
+        return cleaned
+
+
 class PrescriptionVerifyRequest(BaseModel):
-    hospital_name: str = Field(..., min_length=1, max_length=160)
+    hospital_name: Optional[str] = Field(default=None, max_length=160)
     doctor_name: Optional[str] = Field(default=None, max_length=120)
-    visit_date: date
+    visit_date: Optional[date] = None
     diagnosis: Optional[str] = Field(default=None, max_length=255)
     notes: Optional[str] = None
     follow_up_date: Optional[str] = Field(default=None, max_length=64)
@@ -331,6 +343,17 @@ class PrescriptionVerifyRequest(BaseModel):
     allergies: List[str] = []
     confirmed: bool = True
     action: Literal["verify", "reject"] = "verify"
+
+    @model_validator(mode="after")
+    def validate_verify_fields(self):
+        if self.action == "verify":
+            cleaned_hospital = " ".join((self.hospital_name or "").strip().split())
+            if not cleaned_hospital:
+                raise ValueError("Hospital name is required before saving.")
+            self.hospital_name = cleaned_hospital
+            if self.visit_date is None:
+                raise ValueError("Visit date is required before saving.")
+        return self
 
 
 # --- Safety Check & Doctor Briefing & Memory ---
