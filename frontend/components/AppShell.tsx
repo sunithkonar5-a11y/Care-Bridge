@@ -13,6 +13,7 @@ import {
   Home,
   LogOut,
   Menu,
+  Mic,
   Plus,
   PlusCircle,
   Settings,
@@ -35,6 +36,7 @@ interface AppShellProps {
   onLogout: () => void;
   onOpenAlertsDrawer: () => void;
   onOpenAddVisitDrawer?: () => void;
+  onOpenVoiceDrawer?: () => void;
   alertCount: number;
   children: React.ReactNode;
 }
@@ -49,6 +51,7 @@ export function AppShell({
   onLogout,
   onOpenAlertsDrawer,
   onOpenAddVisitDrawer,
+  onOpenVoiceDrawer,
   alertCount,
   children,
 }: AppShellProps) {
@@ -308,6 +311,19 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Quick Action: Multilingual Voice Assistant */}
+            {onOpenVoiceDrawer && (
+              <button
+                type="button"
+                onClick={onOpenVoiceDrawer}
+                aria-label={t(lang, "voiceAssistantOpenBtn")}
+                className="cb-interactive h-9 sm:h-8 px-2.5 rounded-control border border-clinical-teal-border bg-clinical-teal-soft text-clinical-teal hover:bg-clinical-teal-soft/80 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              >
+                <Mic className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">{t(lang, "voiceAssistantOpenBtn")}</span>
+              </button>
+            )}
+
             {/* Quick Action: Add Visit / Scan Rx */}
             <button
               type="button"

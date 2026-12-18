@@ -1,6 +1,6 @@
 import re
 from datetime import date, datetime
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -410,3 +410,120 @@ class MemoryResponse(BaseModel):
     provider: str
     items: List[MemoryEntryOut]
     total: int
+
+
+# --- Multilingual Voice Assistant ---
+
+VoiceLanguage = Literal["en", "bn"]
+VoiceIntentType = Literal[
+    "medical_history",
+    "previous_visit",
+    "allergy_query",
+    "tests_query",
+    "record_allergy",
+    "record_visit",
+    "correction",
+    "doctor_briefing",
+    "navigation",
+    "emergency",
+    "help",
+    "general",
+]
+VoiceActionType = Literal[
+    "add_allergy",
+    "add_visit",
+    "update_visit_medicine",
+    "remove_visit_medicine",
+]
+VoiceScreenTarget = Literal[
+    "dashboard",
+    "hospitals",
+    "add-visit",
+    "visits",
+    "briefing",
+    "memory",
+    "profile",
+    "settings",
+]
+
+
+class VoiceConversationTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(..., min_length=1, max_length=2000)
+
+
+class VoiceProposedAction(BaseModel):
+    action_type: VoiceActionType
+    summary_text: str
+    hospital_name: Optional[str] = Field(default=None, max_length=160)
+    visit_date: Optional[date] = None
+    diagnosis: Optional[str] = Field(default=None, max_length=255)
+    allergies: List[str] = []
+    medicines: List[MedicineIn] = []
+    tests: List[MedicalTestIn] = []
+    target_visit_id: Optional[int] = None
+    old_medicine_name: Optional[str] = Field(default=None, max_length=160)
+    new_medicine_name: Optional[str] = Field(default=None, max_length=160)
+    new_dosage: Optional[str] = Field(default=None, max_length=80)
+    missing_fields: List[str] = []
+
+
+class VoiceAssistantRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    language: VoiceLanguage = "en"
+    context: Optional[Dict[str, Any]] = None
+    history: List[VoiceConversationTurn] = []
+
+    @field_validator("message")
+    @classmethod
+    def check_message_not_blank(cls, v: str) -> str:
+        cleaned = " ".join((v or "").split())
+        if not cleaned:
+            raise ValueError("Voice message cannot be empty.")
+        return cleaned
+
+
+class VoiceAssistantResponse(BaseModel):
+    intent: VoiceIntentType
+    language: VoiceLanguage
+    reply_text: str
+    requires_confirmation: bool = False
+    proposed_action: Optional[VoiceProposedAction] = None
+    briefing: Optional[DoctorBriefingOut] = None
+    safety_alerts: List[SafetyAlertOut] = []
+    recalled_memory_used: bool = False
+    navigation_target: Optional[VoiceScreenTarget] = None
+    next_context: Optional[Dict[str, Any]] = None
+    disclaimer: str
+
+
+class VoiceConfirmRequest(BaseModel):
+    confirmed: bool
+    action_type: VoiceActionType
+    language: VoiceLanguage = "en"
+    hospital_name: Optional[str] = Field(default=None, max_length=160)
+    visit_date: Optional[date] = None
+    diagnosis: Optional[str] = Field(default=None, max_length=255)
+    allergies: List[str] = []
+    medicines: List[MedicineIn] = []
+    tests: List[MedicalTestIn] = []
+    target_visit_id: Optional[int] = None
+    old_medicine_name: Optional[str] = Field(default=None, max_length=160)
+    new_medicine_name: Optional[str] = Field(default=None, max_length=160)
+    new_dosage: Optional[str] = Field(default=None, max_length=80)
+
+
+class VoiceConfirmResponse(BaseModel):
+    status: Literal["saved", "corrected", "cancelled"]
+    message: str
+    saved_visit_id: Optional[int] = None
+    saved_allergies: List[str] = []
+    safety_alerts: List[SafetyAlertOut] = []
+
+
+class VoiceTranscribeResponse(BaseModel):
+    transcript: str
+    language: VoiceLanguage
+    detected_language: Optional[str] = None
+    model: str
+    duration_seconds: Optional[float] = None

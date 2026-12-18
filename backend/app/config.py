@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     hospital_rate_limit_max_requests: int = 30
     hospital_rate_limit_window_seconds: int = 60
 
+    # Voice Assistant & Groq Whisper Speech-to-Text Settings
+    voice_assistant_enabled: bool = True
+    voice_transcription_enabled: bool = True
+    voice_max_upload_mb: int = 15
+    groq_transcription_model: str = "whisper-large-v3"
+
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
         env_file_encoding="utf-8",
@@ -63,6 +69,10 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def voice_max_upload_bytes(self) -> int:
+        return self.voice_max_upload_mb * 1024 * 1024
 
     def has_paddleocr_key(self) -> bool:
         tok = self.paddleocr_access_token.strip()

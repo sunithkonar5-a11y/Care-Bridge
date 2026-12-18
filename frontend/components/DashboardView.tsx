@@ -10,6 +10,7 @@ import {
   Clock,
   Download,
   FlaskConical,
+  Mic,
   Pill,
   Plus,
   Printer,
@@ -30,6 +31,7 @@ interface DashboardViewProps {
   onGetBriefing: () => void;
   onAddVisit: () => void;
   onOpenAlerts: () => void;
+  onOpenVoiceAssistant?: () => void;
 }
 
 function relativeTimeLabel(dateStr?: string): string {
@@ -59,6 +61,7 @@ export function DashboardView({
   onGetBriefing,
   onAddVisit,
   onOpenAlerts,
+  onOpenVoiceAssistant,
 }: DashboardViewProps) {
   const [heroBriefing, setHeroBriefing] = useState<DoctorBriefing | null>(null);
   const [heroLoading, setHeroLoading] = useState(true);
@@ -230,6 +233,16 @@ export function DashboardView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenVoiceAssistant && (
+            <button
+              type="button"
+              onClick={onOpenVoiceAssistant}
+              className="cb-btn-soft min-h-[40px] px-4 py-2 text-xs sm:text-sm border border-clinical-teal-border bg-clinical-teal-soft text-clinical-teal hover:bg-clinical-teal-soft/80"
+            >
+              <Mic className="w-4 h-4" />
+              <span>{t(lang, "voiceAssistantOpenBtn")}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onAddVisit}
