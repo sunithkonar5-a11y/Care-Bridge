@@ -1,4 +1,4 @@
-from typing import Generator
+from typing import Any, Dict, Generator
 
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
@@ -6,11 +6,32 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 from app.config import get_settings
 
 
+def normalize_database_url(database_url: str) -> str:
+    """Rewrite postgres:// and postgresql:// URLs to postgresql+psycopg:// for psycopg 3."""
+    url = database_url.strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
+def build_engine_kwargs(database_url: str) -> Dict[str, Any]:
+    """Return SQLAlchemy create_engine options for SQLite or PostgreSQL."""
+    normalized = normalize_database_url(database_url)
+    if normalized.startswith("sqlite"):
+        return {"connect_args": {"check_same_thread": False}, "future": True}
+    return {"connect_args": {}, "pool_pre_ping": True, "future": True}
+
+
+def create_db_engine(raw_url: str):
+    """Create a SQLAlchemy engine from a database URL without opening a connection."""
+    normalized_url = normalize_database_url(raw_url)
+    return create_engine(normalized_url, **build_engine_kwargs(normalized_url))
+
+
 settings = get_settings()
-
-connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
-
-engine = create_engine(settings.database_url, connect_args=connect_args, future=True)
+engine = create_db_engine(settings.database_url)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
 Base = declarative_base()
 
@@ -36,7 +57,7 @@ def migrate_database(target_engine=None) -> None:
             )
         if "email_verified" not in existing_cols:
             conn.execute(
-                text("ALTER TABLE patients ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 0")
+                text("ALTER TABLE patients ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT FALSE")
             )
 
     if inspector.has_table("visits"):
