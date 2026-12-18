@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import List, Tuple
 
 from paddleocr import PaddleOCRAPIError, PaddleOCRClient
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.config import get_settings
 
@@ -13,6 +13,9 @@ logger = logging.getLogger(__name__)
 
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".pdf"}
 ALLOWED_MIME_TYPES = {"image/jpeg", "image/jpg", "image/png", "application/pdf"}
+MAX_IMAGE_LONGEST_SIDE = 1600
+OCR_REQUEST_TIMEOUT_SECONDS = 45.0
+OCR_POLL_TIMEOUT_SECONDS = 60.0
 
 
 class OCRServiceError(Exception):
@@ -52,10 +55,47 @@ def validate_upload_file(filename: str, content_type: str, data: bytes) -> str:
     return "image/png" if ext == ".png" else "image/jpeg"
 
 
+def resize_prescription_image(
+    data: bytes,
+    mime_type: str,
+    max_side: int = MAX_IMAGE_LONGEST_SIDE,
+) -> Tuple[bytes, bool]:
+    """
+    Auto-orient and downscale large raster prescription photos so the longest side
+    is at most `max_side` px (default ~1600 px) before OCR and vision extraction.
+    """
+    if mime_type == "application/pdf":
+        return data, False
+
+    try:
+        with Image.open(BytesIO(data)) as img:
+            oriented = ImageOps.exif_transpose(img)
+            width, height = oriented.size
+            if max(width, height) <= max_side and img is oriented:
+                return data, False
+
+            resized = max(width, height) > max_side
+            if resized:
+                oriented.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+
+            out = BytesIO()
+            if mime_type == "image/png":
+                if oriented.mode not in ("RGB", "RGBA", "L"):
+                    oriented = oriented.convert("RGB")
+                oriented.save(out, format="PNG", optimize=True)
+            else:
+                if oriented.mode != "RGB":
+                    oriented = oriented.convert("RGB")
+                oriented.save(out, format="JPEG", quality=88, optimize=True)
+            return out.getvalue(), resized or (oriented is not img)
+    except Exception:
+        return data, False
+
+
 def extract_text_with_paddleocr(file_path: str, mime_type: str) -> Tuple[str, str]:
     """
     Extract prescription text using the official PaddleOCRClient SDK.
-    Raises OCRServiceError on missing credentials, API errors, or empty text.
+    Raises OCRServiceError on missing credentials, API errors, timeouts, or empty text.
     """
     del mime_type  # PaddleOCRClient detects PDF vs image from file_path
     settings = get_settings()
@@ -68,9 +108,19 @@ def extract_text_with_paddleocr(file_path: str, mime_type: str) -> Tuple[str, st
             "PaddleOCR is not configured. Set PADDLEOCR_ACCESS_TOKEN in backend/.env."
         )
 
-    client = PaddleOCRClient(token=settings.paddleocr_access_token)
+    try:
+        client = PaddleOCRClient(
+            token=settings.paddleocr_access_token,
+            request_timeout=OCR_REQUEST_TIMEOUT_SECONDS,
+            poll_timeout=OCR_POLL_TIMEOUT_SECONDS,
+        )
+    except TypeError:
+        client = PaddleOCRClient(token=settings.paddleocr_access_token)
     try:
         result = client.ocr(file_path=str(path))
+    except TimeoutError as exc:
+        logger.warning("PaddleOCR request timed out for %s", path.name)
+        raise OCRServiceError("PaddleOCR timed out while reading this prescription. Please try again.") from exc
     except PaddleOCRAPIError as exc:
         logger.exception("PaddleOCR API error while processing %s", path.name)
         raise OCRServiceError(f"PaddleOCR API error: {exc}") from exc

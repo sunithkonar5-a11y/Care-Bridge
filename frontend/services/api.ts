@@ -58,7 +58,11 @@ export function getStoredToken(): string | null {
   return getToken();
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = 60000
+): Promise<T> {
   const token = getToken();
   const headers = new Headers(init.headers);
   if (token) {
@@ -68,16 +72,24 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       ...init,
       headers,
+      signal: init.signal ?? controller.signal,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Request timed out while waiting for CareBridge backend. Please try again.");
+    }
     throw new Error(
       `Cannot connect to CareBridge backend at ${API_BASE}. Make sure the FastAPI server is running.`
     );
+  } finally {
+    clearTimeout(timer);
   }
 
   if (!res.ok) {
@@ -310,27 +322,56 @@ export async function forgetMemory(wipeRecords = false): Promise<void> {
   }
 }
 
-export async function uploadAndProcessPrescription(file: File): Promise<PrescriptionDocument> {
+export type PrescriptionUploadStep = "reading" | "extracting";
+
+export async function uploadAndProcessPrescription(
+  file: File,
+  onProgress?: (step: PrescriptionUploadStep) => void
+): Promise<PrescriptionDocument> {
   const localUrl = URL.createObjectURL(file);
   const formData = new FormData();
   formData.append("file", file);
-  const uploaded = await apiFetch<PrescriptionDocument>("/prescriptions/upload", {
-    method: "POST",
-    body: formData,
-  });
-  const processed = await apiFetch<PrescriptionDocument>(
-    `/prescriptions/${uploaded.document_id}/process`,
-    { method: "POST" }
+
+  onProgress?.("reading");
+  const uploaded = await apiFetch<PrescriptionDocument>(
+    "/prescriptions/upload",
+    {
+      method: "POST",
+      body: formData,
+    },
+    45000
   );
-  return { ...processed, local_preview_url: localUrl };
+
+  const stageTimer = setTimeout(() => onProgress?.("extracting"), 1500);
+  try {
+    const processed = await apiFetch<PrescriptionDocument>(
+      `/prescriptions/${uploaded.document_id}/process`,
+      { method: "POST" },
+      90000
+    );
+    onProgress?.("extracting");
+    return { ...processed, local_preview_url: localUrl };
+  } finally {
+    clearTimeout(stageTimer);
+  }
+}
+
+export async function reextractPrescriptionText(
+  documentId: number,
+  extractedText: string
+): Promise<PrescriptionDocument> {
+  return apiFetch<PrescriptionDocument>(`/prescriptions/${documentId}/re-extract`, {
+    method: "POST",
+    body: JSON.stringify({ extracted_text: extractedText }),
+  });
 }
 
 export async function verifyPrescriptionDocument(
   documentId: number,
   payload: {
-    hospital_name: string;
+    hospital_name?: string;
     doctor_name?: string;
-    visit_date: string;
+    visit_date?: string;
     diagnosis?: string;
     notes?: string;
     follow_up_date?: string;

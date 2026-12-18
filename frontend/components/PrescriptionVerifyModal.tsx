@@ -4,7 +4,9 @@ import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   FileText,
+  Loader2,
   Plus,
+  RefreshCw,
   Repeat,
   ShieldCheck,
   Sparkles,
@@ -15,6 +17,7 @@ import { t } from "@/lib/i18n";
 import {
   checkSafety,
   getPrescriptionFileUrl,
+  reextractPrescriptionText,
   verifyPrescriptionDocument,
 } from "@/services/api";
 import {
@@ -40,16 +43,24 @@ export function PrescriptionVerifyModal({
 }: PrescriptionVerifyModalProps) {
   const ext = document.extracted_data;
 
-  const [hospitalName, setHospitalName] = useState(ext?.hospital_name || "SSKM Hospital");
+  const [hospitalName, setHospitalName] = useState(ext?.hospital_name || "");
   const [doctorName, setDoctorName] = useState(ext?.doctor_name || "");
-  const [visitDate, setVisitDate] = useState(
-    ext?.prescription_date || new Date().toISOString().slice(0, 10)
-  );
+  const [visitDate, setVisitDate] = useState(ext?.prescription_date || "");
   const [diagnosis, setDiagnosis] = useState(ext?.diagnosis || "");
   const [followUp, setFollowUp] = useState(ext?.follow_up || "");
   const [allergiesText, setAllergiesText] = useState(
     (ext?.allergies_mentioned || []).join(", ")
   );
+  const [dirtyFields, setDirtyFields] = useState<Set<string>>(() => new Set());
+
+  const markDirty = (field: string) => {
+    setDirtyFields((prev) => {
+      if (prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.add(field);
+      return next;
+    });
+  };
 
   const [medicines, setMedicines] = useState<
     (Medicine & { verification_required?: boolean })[]
@@ -74,10 +85,13 @@ export function PrescriptionVerifyModal({
 
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [refilling, setRefilling] = useState(false);
+  const [draftNote, setDraftNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [safetyAlerts, setSafetyAlerts] = useState<SafetyAlert[]>([]);
 
-  const uncertainFields = ext?.uncertain_fields || [];
+  const [extractedTextDraft, setExtractedTextDraft] = useState(document.extracted_text || "");
+  const [uncertainFields, setUncertainFields] = useState<string[]>(ext?.uncertain_fields || []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -105,17 +119,21 @@ export function PrescriptionVerifyModal({
   const repeatAlerts = safetyAlerts.filter((a) => a.alert_type !== "allergy_clash");
 
   const handleConfirm = async () => {
+    if (!hospitalName.trim() || !visitDate.trim()) {
+      setError(t(lang, "verifyRequiredFieldsError"));
+      return;
+    }
     if (!confirmed) {
-      setError("Please check the verification confirmation box before saving.");
+      setError(t(lang, "verifyConfirmCheckboxError"));
       return;
     }
     setError(null);
     setSaving(true);
     try {
       await verifyPrescriptionDocument(document.document_id, {
-        hospital_name: hospitalName.trim() || "Unknown Hospital",
+        hospital_name: hospitalName.trim(),
         doctor_name: doctorName.trim() || undefined,
-        visit_date: visitDate,
+        visit_date: visitDate.trim(),
         diagnosis: diagnosis.trim() || undefined,
         follow_up_date: followUp.trim() || undefined,
         medicines: medicines.filter((m) => m.medicine_name.trim()),
@@ -135,12 +153,86 @@ export function PrescriptionVerifyModal({
     }
   };
 
+  const handleRefillFromText = async () => {
+    const cleaned = extractedTextDraft.trim();
+    if (!cleaned) {
+      setError(t(lang, "reExtractEmptyError"));
+      return;
+    }
+
+    setError(null);
+    setDraftNote(null);
+    setRefilling(true);
+    try {
+      const updatedDoc = await reextractPrescriptionText(document.document_id, cleaned);
+      const nextExt = updatedDoc.extracted_data;
+      if (!nextExt) {
+        throw new Error("Could not extract structured fields from the edited text.");
+      }
+
+      const overwriteAll =
+        dirtyFields.size === 0 ||
+        (typeof window !== "undefined" && window.confirm(t(lang, "reExtractOverwriteConfirm")));
+
+      if (overwriteAll || !dirtyFields.has("hospital_name")) {
+        setHospitalName(nextExt.hospital_name || "");
+      }
+      if (overwriteAll || !dirtyFields.has("doctor_name")) {
+        setDoctorName(nextExt.doctor_name || "");
+      }
+      if (overwriteAll || !dirtyFields.has("prescription_date")) {
+        setVisitDate(nextExt.prescription_date || "");
+      }
+      if (overwriteAll || !dirtyFields.has("diagnosis")) {
+        setDiagnosis(nextExt.diagnosis || "");
+      }
+      if (overwriteAll || !dirtyFields.has("follow_up")) {
+        setFollowUp(nextExt.follow_up || "");
+      }
+      if (overwriteAll || !dirtyFields.has("allergies")) {
+        setAllergiesText((nextExt.allergies_mentioned || []).join(", "));
+      }
+      if (overwriteAll || !dirtyFields.has("medicines")) {
+        setMedicines(
+          (nextExt.medicines || []).map((m) => ({
+            medicine_name: m.name,
+            dosage: m.dosage || "",
+            frequency: m.frequency || "",
+            duration: m.duration || "",
+            instructions: m.instructions || "",
+            verification_required: m.verification_required,
+          }))
+        );
+      }
+      if (overwriteAll || !dirtyFields.has("tests")) {
+        setTests(
+          (nextExt.tests || []).map((test) => ({
+            test_name: test.name,
+            status: test.status || "ordered",
+            result: test.result || "",
+          }))
+        );
+      }
+
+      if (overwriteAll) {
+        setDirtyFields(new Set());
+      }
+      setUncertainFields(nextExt.uncertain_fields || []);
+      setConfirmed(false);
+      setDraftNote(t(lang, "reExtractSuccessNote"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to re-fill form from edited text");
+    } finally {
+      setRefilling(false);
+    }
+  };
+
   const handleReject = async () => {
     setSaving(true);
     try {
       await verifyPrescriptionDocument(document.document_id, {
-        hospital_name: hospitalName || "Unknown",
-        visit_date: visitDate,
+        hospital_name: hospitalName.trim() || undefined,
+        visit_date: visitDate.trim() || undefined,
         medicines: [],
         tests: [],
         allergies: [],
@@ -221,14 +313,45 @@ export function PrescriptionVerifyModal({
               )}
             </div>
 
-            <div className="bg-surface rounded-control border border-border p-3 min-w-0">
-              <div className="flex items-center justify-between mb-1.5">
+            <div className="bg-surface rounded-control border border-border p-3 min-w-0 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-bold text-ink">PaddleOCR Extracted Text</p>
-                <span className="text-[11px] font-mono uppercase text-ink-muted">Raw OCR</span>
+                <span className="cb-badge px-2 py-0.5 bg-surface-muted border border-border text-ink-muted shrink-0">
+                  {t(lang, "extractedTextDraftBadge")}
+                </span>
               </div>
-              <pre className="text-[11px] leading-relaxed text-ink-secondary whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono bg-surface-subtle border border-border rounded-badge p-2.5 max-h-48 lg:max-h-60 overflow-y-auto">
-                {document.extracted_text || "No OCR text available."}
-              </pre>
+              <textarea
+                aria-label="Editable prescription extracted text"
+                value={extractedTextDraft}
+                onChange={(e) => setExtractedTextDraft(e.target.value)}
+                rows={7}
+                className="w-full text-[11px] leading-relaxed text-ink-secondary font-mono bg-surface-subtle border border-border rounded-badge p-2.5 focus:outline-none focus:ring-2 focus:ring-clinical-blue/25 focus:border-clinical-blue"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <span className="cb-caption">
+                  Edit unclear text, then re-fill without saving
+                </span>
+                <button
+                  type="button"
+                  disabled={refilling || saving}
+                  onClick={() => void handleRefillFromText()}
+                  className="cb-btn-soft min-h-[38px] px-3 py-1.5 text-xs shrink-0"
+                >
+                  {refilling ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {refilling ? t(lang, "reExtractingLabel") : t(lang, "reExtractButton")}
+                  </span>
+                </button>
+              </div>
+              {draftNote && (
+                <p className="text-[11px] font-medium text-clinical-blue-ink bg-clinical-blue-soft border border-clinical-blue-border rounded-badge px-2.5 py-1.5">
+                  {draftNote}
+                </p>
+              )}
             </div>
           </div>
 
@@ -301,9 +424,11 @@ export function PrescriptionVerifyModal({
                   <label htmlFor="verify-hospital" className="block cb-label">
                     Hospital Name *
                   </label>
-                  {uncertainFields.includes("hospital_name") && (
+                  {(!hospitalName.trim() ||
+                    (!dirtyFields.has("hospital_name") &&
+                      uncertainFields.includes("hospital_name"))) && (
                     <span className="cb-badge px-1.5 py-0.5 bg-caution-bg border border-caution-border text-caution-text">
-                      Uncertain • Verify
+                      {t(lang, "verifyFillRequiredBadge")}
                     </span>
                   )}
                 </div>
@@ -311,36 +436,79 @@ export function PrescriptionVerifyModal({
                   id="verify-hospital"
                   type="text"
                   value={hospitalName}
-                  onChange={(e) => setHospitalName(e.target.value)}
+                  placeholder="Enter hospital or clinic name"
+                  onChange={(e) => {
+                    markDirty("hospital_name");
+                    setHospitalName(e.target.value);
+                  }}
                   className={`cb-input px-3 py-2 ${
-                    uncertainFields.includes("hospital_name")
+                    !hospitalName.trim() ||
+                    (!dirtyFields.has("hospital_name") &&
+                      uncertainFields.includes("hospital_name"))
                       ? "border-caution-accent bg-caution-bg"
                       : "bg-surface"
                   }`}
                 />
               </div>
               <div>
-                <label htmlFor="verify-date" className="block cb-label mb-1">
-                  Visit Date *
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="verify-date" className="block cb-label">
+                    Visit Date *
+                  </label>
+                  {(!visitDate.trim() ||
+                    (!dirtyFields.has("prescription_date") &&
+                      uncertainFields.includes("prescription_date"))) && (
+                    <span className="cb-badge px-1.5 py-0.5 bg-caution-bg border border-caution-border text-caution-text">
+                      {t(lang, "verifyFillRequiredBadge")}
+                    </span>
+                  )}
+                </div>
                 <input
                   id="verify-date"
                   type="date"
                   value={visitDate}
-                  onChange={(e) => setVisitDate(e.target.value)}
-                  className="cb-input cb-data px-3 py-2 bg-surface"
+                  onChange={(e) => {
+                    markDirty("prescription_date");
+                    setVisitDate(e.target.value);
+                  }}
+                  className={`cb-input cb-data px-3 py-2 ${
+                    !visitDate.trim() ||
+                    (!dirtyFields.has("prescription_date") &&
+                      uncertainFields.includes("prescription_date"))
+                      ? "border-caution-accent bg-caution-bg"
+                      : "bg-surface"
+                  }`}
                 />
               </div>
               <div>
-                <label htmlFor="verify-doctor" className="block cb-label mb-1">
-                  Doctor Name
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="verify-doctor" className="block cb-label">
+                    Doctor Name
+                  </label>
+                  {(!doctorName.trim() ||
+                    (!dirtyFields.has("doctor_name") &&
+                      uncertainFields.includes("doctor_name"))) && (
+                    <span className="cb-badge px-1.5 py-0.5 bg-caution-bg border border-caution-border text-caution-text">
+                      {t(lang, "verifyFillRequiredBadge")}
+                    </span>
+                  )}
+                </div>
                 <input
                   id="verify-doctor"
                   type="text"
                   value={doctorName}
-                  onChange={(e) => setDoctorName(e.target.value)}
-                  className="cb-input px-3 py-2 bg-surface"
+                  placeholder="Enter doctor name if visible"
+                  onChange={(e) => {
+                    markDirty("doctor_name");
+                    setDoctorName(e.target.value);
+                  }}
+                  className={`cb-input px-3 py-2 ${
+                    !doctorName.trim() ||
+                    (!dirtyFields.has("doctor_name") &&
+                      uncertainFields.includes("doctor_name"))
+                      ? "border-caution-accent bg-caution-bg"
+                      : "bg-surface"
+                  }`}
                 />
               </div>
               <div>
@@ -348,7 +516,7 @@ export function PrescriptionVerifyModal({
                   <label htmlFor="verify-diagnosis" className="block cb-label">
                     Diagnosis
                   </label>
-                  {uncertainFields.includes("diagnosis") && (
+                  {!dirtyFields.has("diagnosis") && uncertainFields.includes("diagnosis") && (
                     <span className="cb-badge px-1.5 py-0.5 bg-caution-bg border border-caution-border text-caution-text">
                       Uncertain • Verify
                     </span>
@@ -358,9 +526,12 @@ export function PrescriptionVerifyModal({
                   id="verify-diagnosis"
                   type="text"
                   value={diagnosis}
-                  onChange={(e) => setDiagnosis(e.target.value)}
+                  onChange={(e) => {
+                    markDirty("diagnosis");
+                    setDiagnosis(e.target.value);
+                  }}
                   className={`cb-input px-3 py-2 ${
-                    uncertainFields.includes("diagnosis")
+                    !dirtyFields.has("diagnosis") && uncertainFields.includes("diagnosis")
                       ? "border-caution-accent bg-caution-bg"
                       : "bg-surface"
                   }`}
@@ -376,12 +547,13 @@ export function PrescriptionVerifyModal({
                 </span>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    markDirty("medicines");
                     setMedicines((prev) => [
                       ...prev,
                       { medicine_name: "", dosage: "", frequency: "", duration: "" },
-                    ])
-                  }
+                    ]);
+                  }}
                   className="cb-btn-soft min-h-[40px] sm:min-h-[34px] px-3 py-1 text-xs shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add Medicine
@@ -414,56 +586,63 @@ export function PrescriptionVerifyModal({
                         aria-label={`Medicine ${i + 1} name`}
                         placeholder="Medicine name"
                         value={med.medicine_name}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          markDirty("medicines");
                           setMedicines((prev) =>
                             prev.map((m, idx) =>
                               idx === i ? { ...m, medicine_name: e.target.value } : m
                             )
-                          )
-                        }
+                          );
+                        }}
                         className="cb-input min-w-0 sm:col-span-4 px-2.5 py-2 sm:py-1.5 bg-surface font-medium"
                       />
                       <input
                         aria-label={`Medicine ${i + 1} dosage`}
                         placeholder="Dosage (e.g. 500 mg)"
                         value={med.dosage || ""}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          markDirty("medicines");
                           setMedicines((prev) =>
                             prev.map((m, idx) => (idx === i ? { ...m, dosage: e.target.value } : m))
-                          )
-                        }
+                          );
+                        }}
                         className="cb-input cb-data min-w-0 sm:col-span-3 px-2.5 py-2 sm:py-1.5 bg-surface"
                       />
                       <input
                         aria-label={`Medicine ${i + 1} frequency`}
                         placeholder="Frequency"
                         value={med.frequency || ""}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          markDirty("medicines");
                           setMedicines((prev) =>
                             prev.map((m, idx) =>
                               idx === i ? { ...m, frequency: e.target.value } : m
                             )
-                          )
-                        }
+                          );
+                        }}
                         className="cb-input cb-data min-w-0 sm:col-span-2 px-2.5 py-2 sm:py-1.5 bg-surface"
                       />
                       <input
                         aria-label={`Medicine ${i + 1} duration`}
                         placeholder="Duration"
                         value={med.duration || ""}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          markDirty("medicines");
                           setMedicines((prev) =>
                             prev.map((m, idx) =>
                               idx === i ? { ...m, duration: e.target.value } : m
                             )
-                          )
-                        }
+                          );
+                        }}
                         className="cb-input cb-data min-w-0 sm:col-span-2 px-2.5 py-2 sm:py-1.5 bg-surface"
                       />
                       <button
                         type="button"
                         aria-label={`Remove medicine ${i + 1}`}
-                        onClick={() => setMedicines((prev) => prev.filter((_, idx) => idx !== i))}
+                        onClick={() => {
+                          markDirty("medicines");
+                          setMedicines((prev) => prev.filter((_, idx) => idx !== i));
+                        }}
                         className="cb-interactive sm:col-span-1 min-h-[44px] sm:min-h-[34px] w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-allergy-text hover:bg-allergy-bg border border-allergy-border/60 sm:border-transparent rounded-badge cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5 shrink-0" />
@@ -483,9 +662,10 @@ export function PrescriptionVerifyModal({
                 </span>
                 <button
                   type="button"
-                  onClick={() =>
-                    setTests((prev) => [...prev, { test_name: "", status: "ordered" }])
-                  }
+                  onClick={() => {
+                    markDirty("tests");
+                    setTests((prev) => [...prev, { test_name: "", status: "ordered" }]);
+                  }}
                   className="cb-btn-soft min-h-[40px] sm:min-h-[34px] px-3 py-1 text-xs shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add Test
@@ -501,27 +681,29 @@ export function PrescriptionVerifyModal({
                       aria-label={`Test ${i + 1} name`}
                       placeholder="Test name"
                       value={test.test_name}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        markDirty("tests");
                         setTests((prev) =>
                           prev.map((x, idx) =>
                             idx === i ? { ...x, test_name: e.target.value } : x
                           )
-                        )
-                      }
+                        );
+                      }}
                       className="cb-input min-w-0 sm:col-span-7 px-2.5 py-2 sm:py-1.5 bg-surface"
                     />
                     <select
                       aria-label={`Test ${i + 1} status`}
                       value={test.status}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        markDirty("tests");
                         setTests((prev) =>
                           prev.map((x, idx) =>
                             idx === i
                               ? { ...x, status: e.target.value as MedicalTest["status"] }
                               : x
                           )
-                        )
-                      }
+                        );
+                      }}
                       className="cb-input min-w-0 sm:col-span-4 px-2.5 py-2 sm:py-1.5 bg-surface"
                     >
                       <option value="ordered">Ordered</option>
@@ -531,7 +713,10 @@ export function PrescriptionVerifyModal({
                     <button
                       type="button"
                       aria-label={`Remove test ${i + 1}`}
-                      onClick={() => setTests((prev) => prev.filter((_, idx) => idx !== i))}
+                      onClick={() => {
+                        markDirty("tests");
+                        setTests((prev) => prev.filter((_, idx) => idx !== i));
+                      }}
                       className="cb-interactive sm:col-span-1 min-h-[44px] sm:min-h-[34px] w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-allergy-text hover:bg-allergy-bg border border-allergy-border/60 sm:border-transparent rounded-badge cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5 shrink-0" />
@@ -551,7 +736,10 @@ export function PrescriptionVerifyModal({
                   id="verify-allergies"
                   type="text"
                   value={allergiesText}
-                  onChange={(e) => setAllergiesText(e.target.value)}
+                  onChange={(e) => {
+                    markDirty("allergies");
+                    setAllergiesText(e.target.value);
+                  }}
                   placeholder="e.g. Penicillin"
                   className="cb-input px-3 py-2 bg-surface"
                 />
@@ -564,7 +752,10 @@ export function PrescriptionVerifyModal({
                   id="verify-followup"
                   type="text"
                   value={followUp}
-                  onChange={(e) => setFollowUp(e.target.value)}
+                  onChange={(e) => {
+                    markDirty("follow_up");
+                    setFollowUp(e.target.value);
+                  }}
                   placeholder="e.g. in 1 month"
                   className="cb-input px-3 py-2 bg-surface"
                 />

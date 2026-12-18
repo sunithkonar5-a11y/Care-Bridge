@@ -1194,3 +1194,503 @@ def test_demo_hospital_dataset_all_wb_cities_filter_manual_and_visit_flow(
     assert linked_visit.json()["hospital"]["name"] == "IPGME&R and SSKM Hospital"
 
 
+def test_prescription_blank_when_unsure_and_no_unconfirmed_save(client: TestClient, monkeypatch):
+    auth_data = _register_and_verify(
+        client,
+        name="Unsure Rx Patient",
+        phone="01933445566",
+        email="unsure.rx@example.com",
+        password="unsurerxpass1",
+    )
+    headers = {"Authorization": f"Bearer {auth_data['access_token']}"}
+
+    # Simulated OCR with missing header/hospital/doctor/date + placeholder "N/A" from Groq
+    _install_fake_ocr_and_groq(
+        monkeypatch,
+        ocr_lines=["Rx", "1. Paracetamol - 1 tab SOS"],
+        groq_payload={
+            "patient_name": None,
+            "hospital_name": "N/A",
+            "doctor_name": "",
+            "prescription_date": "unknown",
+            "diagnosis": None,
+            "medicines": [
+                {"name": "Paracetamol", "dosage": None, "frequency": "SOS", "verification_required": True}
+            ],
+            "tests": [],
+            "follow_up": None,
+            "allergies_mentioned": [],
+            "uncertain_fields": [],
+        },
+    )
+
+    up = client.post(
+        "/prescriptions/upload",
+        headers=headers,
+        files={"file": ("handwritten.png", _make_sample_png(), "image/png")},
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["document_id"]
+
+    proc = client.post(f"/prescriptions/{doc_id}/process", headers=headers)
+    assert proc.status_code == 200
+    ext = proc.json()["extracted_data"]
+    assert ext["hospital_name"] is None
+    assert ext["doctor_name"] is None
+    assert ext["prescription_date"] is None
+    assert ext["diagnosis"] is None
+    assert "hospital_name" in ext["uncertain_fields"]
+    assert "doctor_name" in ext["uncertain_fields"]
+    assert "prescription_date" in ext["uncertain_fields"]
+    assert "diagnosis" in ext["uncertain_fields"]
+    assert "medicine:Paracetamol" in ext["uncertain_fields"]
+
+    # Nothing saved to visits until patient verifies
+    assert client.get("/visits", headers=headers).json() == []
+
+    # Rejects blank hospital / missing date when verifying
+    assert (
+        client.put(
+            f"/prescriptions/{doc_id}/verify",
+            headers=headers,
+            json={
+                "hospital_name": "   ",
+                "visit_date": None,
+                "confirmed": True,
+                "action": "verify",
+            },
+        ).status_code
+        == 422
+    )
+
+    # Rejects unconfirmed verification
+    assert (
+        client.put(
+            f"/prescriptions/{doc_id}/verify",
+            headers=headers,
+            json={
+                "hospital_name": "City Clinic",
+                "visit_date": "2026-12-10",
+                "confirmed": False,
+                "action": "verify",
+            },
+        ).status_code
+        == 400
+    )
+
+    # Reject action succeeds cleanly even when hospital_name and visit_date are omitted
+    rej = client.put(
+        f"/prescriptions/{doc_id}/verify",
+        headers=headers,
+        json={"confirmed": False, "action": "reject"},
+    )
+    assert rej.status_code == 200
+    assert rej.json()["verification_status"] == "rejected"
+    assert client.get("/visits", headers=headers).json() == []
+
+
+def test_prescription_groq_vision_and_text_fallback(client: TestClient, monkeypatch):
+    monkeypatch.setenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
+    get_settings.cache_clear()
+
+    auth_data = _register_and_verify(
+        client,
+        name="Vision Rx Patient",
+        phone="01944556677",
+        email="vision.rx@example.com",
+        password="visionrxpass1",
+    )
+    headers = {"Authorization": f"Bearer {auth_data['access_token']}"}
+
+    class FakePaddleOCR:
+        def __init__(self, token=None):
+            del token
+
+        def ocr(self, file_path=None):
+            del file_path
+            return SimpleNamespace(
+                pages=[SimpleNamespace(pruned_result={"rec_texts": ["Rx", "Azithromycin 500mg"]})]
+            )
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(paddle_ocr_mod, "PaddleOCRClient", FakePaddleOCR)
+
+    vision_calls = []
+    text_calls = []
+    vision_state = {"fail": False}
+
+    class FakeHttpResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+                resp = httpx.Response(self.status_code, request=req)
+                raise httpx.HTTPStatusError("Simulated error", request=req, response=resp)
+
+        def json(self):
+            return self._payload
+
+    class FakeMultimodalGroqClient:
+        def __init__(self, *args, **kwargs):
+            del args, kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            del url, headers
+            body = json or {}
+            model = body.get("model")
+            user_content = body.get("messages", [{}, {}])[1].get("content")
+            if isinstance(user_content, list):
+                vision_calls.append({"model": model, "content": user_content})
+                if vision_state["fail"]:
+                    return FakeHttpResp(503, {"error": "vision unavailable"})
+                return FakeHttpResp(
+                    200,
+                    {
+                        "choices": [
+                            {
+                                "message": {
+                                    "content": _json.dumps(
+                                        {
+                                            "hospital_name": "Sunrise Clinic",
+                                            "doctor_name": "Dr. Sen",
+                                            "date": "2026-12-05",
+                                            "diagnosis": "Throat infection",
+                                            "medicines": [
+                                                {
+                                                    "name": "Azithromycin",
+                                                    "dose": "500 mg",
+                                                    "frequency": "OD",
+                                                    "duration": "3 days",
+                                                }
+                                            ],
+                                            "tests": ["CBC"],
+                                            "allergies": ["Penicillin"],
+                                            "follow_up": "1 week",
+                                            "unclear": ["frequency"],
+                                        }
+                                    )
+                                }
+                            }
+                        ]
+                    },
+                )
+            text_calls.append({"model": model, "content": user_content})
+            return FakeHttpResp(
+                200,
+                {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": _json.dumps(
+                                    {
+                                        "hospital_name": None,
+                                        "doctor_name": None,
+                                        "date": None,
+                                        "diagnosis": None,
+                                        "medicines": [
+                                            {
+                                                "name": "Azithromycin",
+                                                "dose": "500 mg",
+                                                "frequency": None,
+                                                "duration": None,
+                                            }
+                                        ],
+                                        "tests": [],
+                                        "allergies": [],
+                                        "follow_up": None,
+                                        "unclear": ["hospital_name"],
+                                    }
+                                )
+                            }
+                        }
+                    ]
+                },
+            )
+
+    monkeypatch.setattr(groq_mod.httpx, "Client", FakeMultimodalGroqClient)
+
+    # Case A: Vision succeeds and recovers header hospital + doctor + date from the photo
+    up1 = client.post(
+        "/prescriptions/upload",
+        headers=headers,
+        files={"file": ("rx1.png", _make_sample_png(), "image/png")},
+    )
+    assert up1.status_code == 201
+    doc1 = up1.json()["document_id"]
+    p1 = client.post(f"/prescriptions/{doc1}/process", headers=headers)
+    assert p1.status_code == 200
+    assert len(vision_calls) == 1
+    assert vision_calls[0]["model"] == "qwen/qwen3.8-27b"
+    assert any(part.get("type") == "image_url" for part in vision_calls[0]["content"])
+    ext1 = p1.json()["extracted_data"]
+    assert ext1["hospital_name"] == "Sunrise Clinic"
+    assert ext1["doctor_name"] == "Dr. Sen"
+    assert ext1["prescription_date"] == "2026-12-05"
+    assert ext1["medicines"][0]["dosage"] == "500 mg"
+    assert ext1["tests"][0]["name"] == "CBC"
+    assert ext1["allergies_mentioned"] == ["Penicillin"]
+    assert "frequency" in ext1["uncertain_fields"]
+    assert len(text_calls) == 0
+
+    # Case B: Vision fails -> cleanly falls back to OCR-text-only Groq model
+    vision_state["fail"] = True
+    up2 = client.post(
+        "/prescriptions/upload",
+        headers=headers,
+        files={"file": ("rx2.png", _make_sample_png(), "image/png")},
+    )
+    assert up2.status_code == 201
+    doc2 = up2.json()["document_id"]
+    p2 = client.post(f"/prescriptions/{doc2}/process", headers=headers)
+    assert p2.status_code == 200
+    assert len(vision_calls) == 2
+    assert len(text_calls) == 1
+    ext2 = p2.json()["extracted_data"]
+    assert ext2["hospital_name"] is None
+    assert ext2["medicines"][0]["name"] == "Azithromycin"
+    assert "hospital_name" in ext2["uncertain_fields"]
+
+
+def test_prescription_reextract_edited_text_draft_only(client: TestClient, monkeypatch):
+    from app.models import PrescriptionDocument, Visit
+
+    auth_data = _register_and_verify(
+        client,
+        name="Reextract Patient",
+        phone="01966778899",
+        email="reextract@example.com",
+        password="reextractpass1",
+    )
+    patient_id = auth_data["patient"]["patient_id"]
+    headers = {"Authorization": f"Bearer {auth_data['access_token']}"}
+
+    ocr_calls = {"count": 0}
+    groq_texts = []
+
+    class FakePaddleOCR:
+        def __init__(self, token=None):
+            del token
+
+        def ocr(self, file_path=None):
+            del file_path
+            ocr_calls["count"] += 1
+            return SimpleNamespace(
+                pages=[SimpleNamespace(pruned_result={"rec_texts": ["1. Metformin"]})]
+            )
+
+        def close(self):
+            pass
+
+    class FakeHttpResp:
+        def __init__(self, payload: dict):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    class FakeReextractGroqClient:
+        def __init__(self, *args, **kwargs):
+            del args, kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            del url, headers
+            msg = (json or {}).get("messages", [{}, {}])[1].get("content", "")
+            content_text = msg[0].get("text", "") if isinstance(msg, list) else str(msg)
+            groq_texts.append(content_text)
+            if "Apollo Clinic" in content_text:
+                data = {
+                    "hospital_name": "Apollo Clinic",
+                    "doctor_name": "Dr. Bose",
+                    "date": "2026-12-14",
+                    "diagnosis": "Diabetes",
+                    "medicines": [
+                        {
+                            "name": "Metformin",
+                            "dose": "500 mg",
+                            "frequency": "BD",
+                            "duration": "30 days",
+                        }
+                    ],
+                    "tests": ["HbA1c"],
+                    "allergies": [],
+                    "follow_up": "1 month",
+                    "unclear": [],
+                }
+            else:
+                data = {
+                    "hospital_name": None,
+                    "doctor_name": None,
+                    "date": None,
+                    "diagnosis": None,
+                    "medicines": [{"name": "Metformin", "dose": None}],
+                    "tests": [],
+                    "allergies": [],
+                    "follow_up": None,
+                    "unclear": ["hospital_name"],
+                }
+            return FakeHttpResp({"choices": [{"message": {"content": _json.dumps(data)}}]})
+
+    monkeypatch.setattr(paddle_ocr_mod, "PaddleOCRClient", FakePaddleOCR)
+    monkeypatch.setattr(groq_mod.httpx, "Client", FakeReextractGroqClient)
+
+    up = client.post(
+        "/prescriptions/upload",
+        headers=headers,
+        files={"file": ("draft.png", _make_sample_png(), "image/png")},
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["document_id"]
+
+    proc = client.post(f"/prescriptions/{doc_id}/process", headers=headers)
+    assert proc.status_code == 200
+    assert ocr_calls["count"] == 1
+    assert proc.json()["extracted_data"]["hospital_name"] is None
+
+    # Empty edited text rejected with 422
+    assert (
+        client.post(
+            f"/prescriptions/{doc_id}/re-extract",
+            headers=headers,
+            json={"extracted_text": "   "},
+        ).status_code
+        == 422
+    )
+
+    # Re-fill form from user-edited draft text: must NOT re-run PaddleOCR or save Visit/DB draft
+    edited_text = "Hospital: Apollo Clinic\nDoctor: Dr. Bose\nDate: 2026-12-14\nDiagnosis: Diabetes\n1. Metformin 500 mg - BD - 30 days"
+    re_res = client.post(
+        f"/prescriptions/{doc_id}/re-extract",
+        headers=headers,
+        json={"extracted_text": edited_text},
+    )
+    assert re_res.status_code == 200
+    assert ocr_calls["count"] == 1  # OCR NOT called again
+    assert "Apollo Clinic" in groq_texts[-1]
+    re_ext = re_res.json()["extracted_data"]
+    assert re_ext["hospital_name"] == "Apollo Clinic"
+    assert re_ext["doctor_name"] == "Dr. Bose"
+    assert re_ext["prescription_date"] == "2026-12-14"
+    assert re_ext["medicines"][0]["dosage"] == "500 mg"
+
+    # Nothing saved permanently yet (neither Visit nor overwritten DB extracted_text)
+    with client.db_session_factory() as db:
+        assert db.query(Visit).filter(Visit.patient_id == patient_id).count() == 0
+        stored_doc = (
+            db.query(PrescriptionDocument)
+            .filter(PrescriptionDocument.document_id == doc_id)
+            .first()
+        )
+        assert stored_doc.verification_status == "pending"
+        assert stored_doc.extracted_text == "1. Metformin"
+
+    # Confirming saves the visit cleanly
+    ver = client.put(
+        f"/prescriptions/{doc_id}/verify",
+        headers=headers,
+        json={
+            "hospital_name": "Apollo Clinic",
+            "doctor_name": "Dr. Bose",
+            "visit_date": "2026-12-14",
+            "diagnosis": "Diabetes",
+            "medicines": [{"medicine_name": "Metformin", "dosage": "500 mg"}],
+            "tests": [{"test_name": "HbA1c", "status": "ordered"}],
+            "allergies": [],
+            "confirmed": True,
+            "action": "verify",
+        },
+    )
+    assert ver.status_code == 200
+    assert len(client.get("/visits", headers=headers).json()) == 1
+
+
+def test_prescription_resize_and_timeout_errors(client: TestClient, monkeypatch):
+    from app.models import PrescriptionDocument
+
+    auth_data = _register_and_verify(
+        client,
+        name="Resize Patient",
+        phone="01988990011",
+        email="resize.rx@example.com",
+        password="resizerxpass1",
+    )
+    headers = {"Authorization": f"Bearer {auth_data['access_token']}"}
+
+    # Upload an oversized 3200x2400 image -> stored image must be downscaled to <=1600px longest side
+    buf = BytesIO()
+    Image.new("RGB", (3200, 2400), color=(255, 255, 255)).save(buf, format="JPEG")
+    up = client.post(
+        "/prescriptions/upload",
+        headers=headers,
+        files={"file": ("camera_photo.jpg", buf.getvalue(), "image/jpeg")},
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["document_id"]
+
+    with client.db_session_factory() as db:
+        doc = (
+            db.query(PrescriptionDocument)
+            .filter(PrescriptionDocument.document_id == doc_id)
+            .first()
+        )
+        with Image.open(doc.file_path) as saved_img:
+            assert max(saved_img.size) == 1600
+
+    # Timeout during Groq extraction returns clean 504 without fabricated data
+    class FakePaddleOCR:
+        def __init__(self, token=None):
+            del token
+
+        def ocr(self, file_path=None):
+            del file_path
+            return SimpleNamespace(
+                pages=[SimpleNamespace(pruned_result={"rec_texts": ["Rx", "Paracetamol 500mg"]})]
+            )
+
+        def close(self):
+            pass
+
+    class TimeoutGroqClient:
+        def __init__(self, *args, **kwargs):
+            del args, kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, *args, **kwargs):
+            raise httpx.ReadTimeout("Simulated Groq timeout")
+
+    monkeypatch.setattr(paddle_ocr_mod, "PaddleOCRClient", FakePaddleOCR)
+    monkeypatch.setattr(groq_mod.httpx, "Client", TimeoutGroqClient)
+
+    res = client.post(f"/prescriptions/{doc_id}/process", headers=headers)
+    assert res.status_code == 504
+    assert "timed out" in res.json()["detail"].lower()
+
+
+
+
+
+

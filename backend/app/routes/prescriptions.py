@@ -1,3 +1,5 @@
+import logging
+import time
 import uuid
 from pathlib import Path
 from typing import List
@@ -20,6 +22,7 @@ from app.models import (
 from app.schemas import (
     ExtractedPrescriptionData,
     PrescriptionDocumentOut,
+    PrescriptionReextractRequest,
     PrescriptionVerifyRequest,
 )
 from app.services.groq_extractor import GroqExtractionError, extract_structured_prescription
@@ -27,10 +30,12 @@ from app.services.memory import MemoryServiceError, remember_allergy, remember_v
 from app.services.paddle_ocr import (
     OCRServiceError,
     extract_text_with_paddleocr,
+    resize_prescription_image,
     validate_upload_file,
 )
 from app.services.prescription_validator import validate_and_flag_extraction
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/prescriptions", tags=["prescriptions"])
 
 
@@ -84,12 +89,16 @@ async def upload_prescription(
     except OCRServiceError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    t_resize = time.perf_counter()
+    processed_bytes, was_resized = resize_prescription_image(raw_bytes, mime_type)
+    resize_ms = (time.perf_counter() - t_resize) * 1000.0
+
     settings = get_settings()
     patient_dir = Path(settings.upload_dir) / f"patient_{current_patient.patient_id}"
     patient_dir.mkdir(parents=True, exist_ok=True)
     safe_ext = Path(filename).suffix.lower() or ".jpg"
     stored_path = patient_dir / f"{uuid.uuid4().hex}{safe_ext}"
-    stored_path.write_bytes(raw_bytes)
+    stored_path.write_bytes(processed_bytes)
 
     doc = PrescriptionDocument(
         patient_id=current_patient.patient_id,
@@ -101,6 +110,15 @@ async def upload_prescription(
     db.add(doc)
     db.commit()
     db.refresh(doc)
+    logger.info(
+        "Uploaded prescription doc_id=%s (mime=%s, orig_bytes=%d, stored_bytes=%d, resized=%s, resize_ms=%.1f)",
+        doc.document_id,
+        mime_type,
+        len(raw_bytes),
+        len(processed_bytes),
+        was_resized,
+        resize_ms,
+    )
     return _serialize_document(doc)
 
 
@@ -111,12 +129,49 @@ def process_prescription(
     db: Session = Depends(get_db),
 ):
     doc = _get_owned_document(db, document_id, current_patient.patient_id)
+    t_total = time.perf_counter()
     try:
+        t_ocr = time.perf_counter()
         ocr_text, provider = extract_text_with_paddleocr(doc.file_path, doc.mime_type)
-        raw_extracted = extract_structured_prescription(ocr_text)
+        ocr_ms = (time.perf_counter() - t_ocr) * 1000.0
+
+        t_extract = time.perf_counter()
+        raw_extracted = extract_structured_prescription(
+            ocr_text,
+            file_path=doc.file_path,
+            mime_type=doc.mime_type,
+        )
+        extract_ms = (time.perf_counter() - t_extract) * 1000.0
+
+        t_val = time.perf_counter()
         validated = validate_and_flag_extraction(raw_extracted)
+        validate_ms = (time.perf_counter() - t_val) * 1000.0
     except (OCRServiceError, GroqExtractionError) as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        elapsed_ms = (time.perf_counter() - t_total) * 1000.0
+        logger.warning(
+            "Prescription processing failed doc_id=%s after %.1fms (%s)",
+            document_id,
+            elapsed_ms,
+            type(exc).__name__,
+        )
+        detail = str(exc)
+        err_status = (
+            status.HTTP_504_GATEWAY_TIMEOUT
+            if "timed out" in detail.lower()
+            else status.HTTP_502_BAD_GATEWAY
+        )
+        raise HTTPException(status_code=err_status, detail=detail) from exc
+
+    total_ms = (time.perf_counter() - t_total) * 1000.0
+    logger.info(
+        "Processed prescription doc_id=%s in %.1fms (ocr_ms=%.1f, groq_ms=%.1f, validate_ms=%.1f, provider=%s)",
+        document_id,
+        total_ms,
+        ocr_ms,
+        extract_ms,
+        validate_ms,
+        provider,
+    )
 
     doc.extracted_text = ocr_text
     doc.ocr_provider = provider
@@ -125,6 +180,53 @@ def process_prescription(
     db.commit()
     db.refresh(doc)
     return _serialize_document(doc)
+
+
+@router.post("/{document_id}/re-extract", response_model=PrescriptionDocumentOut)
+def reextract_prescription_from_text(
+    document_id: int,
+    payload: PrescriptionReextractRequest,
+    current_patient: Patient = Depends(get_current_patient),
+    db: Session = Depends(get_db),
+):
+    """
+    Re-run Groq text extraction on user-edited OCR draft text without re-running PaddleOCR.
+    Returns draft structured data only; nothing is saved to DB or memory until verify.
+    """
+    doc = _get_owned_document(db, document_id, current_patient.patient_id)
+    if doc.verification_status == "verified" and doc.visit_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Prescription has already been verified and saved.",
+        )
+
+    t_start = time.perf_counter()
+    try:
+        raw_extracted = extract_structured_prescription(payload.extracted_text)
+        extract_ms = (time.perf_counter() - t_start) * 1000.0
+        validated = validate_and_flag_extraction(raw_extracted)
+    except GroqExtractionError as exc:
+        detail = str(exc)
+        err_status = (
+            status.HTTP_504_GATEWAY_TIMEOUT
+            if "timed out" in detail.lower()
+            else status.HTTP_502_BAD_GATEWAY
+        )
+        raise HTTPException(status_code=err_status, detail=detail) from exc
+
+    logger.info("Re-extracted draft doc_id=%s in %.1fms", document_id, extract_ms)
+
+    return PrescriptionDocumentOut(
+        document_id=doc.document_id,
+        visit_id=doc.visit_id,
+        original_filename=doc.original_filename,
+        mime_type=doc.mime_type,
+        extracted_text=payload.extracted_text,
+        extracted_data=validated,
+        ocr_provider=doc.ocr_provider,
+        verification_status=doc.verification_status,
+        uploaded_at=doc.uploaded_at,
+    )
 
 
 @router.get("/{document_id}", response_model=PrescriptionDocumentOut)
@@ -179,7 +281,7 @@ def verify_prescription(
 
     visit = Visit(
         patient_id=current_patient.patient_id,
-        hospital_name=payload.hospital_name.strip(),
+        hospital_name=(payload.hospital_name or "").strip(),
         doctor_name=payload.doctor_name.strip() if payload.doctor_name else None,
         visit_date=payload.visit_date,
         diagnosis=payload.diagnosis.strip() if payload.diagnosis else None,
