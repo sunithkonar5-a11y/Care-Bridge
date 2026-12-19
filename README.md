@@ -48,9 +48,8 @@
 
 | Item | Link / Details | Status |
 | :--- | :--- | :--- |
-| **Demo Video (3 min)** | `TODO` — add walkthrough video link | Pending |
-| **Live App** | `TODO` — add deployed frontend/backend URL | Pending |
-| **Pitch Slides** | `TODO` — add slides link | Pending |
+| **Live App** | <a href = "https://care-bridge-three-eta.vercel.app">Care Bridge</a> | Online |
+| **Pitch Slides** | <a href = "https://docs.google.com/presentation/d/1xLzK4EFAvXGCNb_adF2DyYNx8eTTt5hP/edit?usp=sharing&ouid=114851034774336581521&rtpof=true&sd=true">slides link</a>| Uploaded |
 | **Local Demo Login (`DEMO_MODE=true`)** | **Continue as Guest** (`POST /auth/guest`) for seeded synthetic patient **Mr. Rahman (`CB-001`)**; or credentials `01711000001` / `carebridge` *(password login sends a Brevo email OTP via `POST /auth/enroll-email/start`)* | Working locally |
 
 <!-- TODO: Add screenshots of the CareBridge Dashboard, Prescription Verification Modal, Doctor Briefing, and Alerts & Memory view -->
