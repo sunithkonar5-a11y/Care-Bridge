@@ -193,6 +193,7 @@ export const TRANSLATIONS = {
     voiceDiagnosisOptionalLabel: "Diagnosis (optional)",
     voiceQuickPromptsLabel: "Try saying:",
     voiceMemoryBadge: "Retrieved via Geniffy + Records",
+    serverWakingUp: "Waking up the server, this can take up to a minute",
   },
   bn: {
     brandSubtitle: "আপনার স্বাস্থ্য ইতিহাস, সর্বদা আপনার সাথে",
@@ -386,6 +387,7 @@ export const TRANSLATIONS = {
     voiceDiagnosisOptionalLabel: "রোগ নির্ণয় (ঐচ্ছিক)",
     voiceQuickPromptsLabel: "উদাহরণ:",
     voiceMemoryBadge: "Geniffy মেমোরি ও রেকর্ড থেকে প্রাপ্ত",
+    serverWakingUp: "সার্ভার চালু হচ্ছে, এতে এক মিনিট পর্যন্ত সময় লাগতে পারে",
   },
 } as const;
 

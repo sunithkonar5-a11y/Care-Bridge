@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { DoctorBriefingSkeleton } from "./Skeleton";
 import { t } from "@/lib/i18n";
 import { fetchDoctorBriefing } from "@/services/api";
 import { DoctorBriefing, Language } from "@/types/carebridge";
@@ -114,16 +115,7 @@ export function DoctorBriefingView({ lang, onBack }: DoctorBriefingViewProps) {
         </div>
       )}
 
-      {loading && !briefing && !error && (
-        <div className="cb-card p-6 space-y-4 animate-pulse">
-          <div className="h-12 w-full rounded-control bg-surface-muted" />
-          <div className="h-24 w-full rounded-control bg-surface-muted" />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="h-28 rounded-control bg-surface-muted" />
-            <div className="h-28 rounded-control bg-surface-muted" />
-          </div>
-        </div>
-      )}
+      {loading && !briefing && !error && <DoctorBriefingSkeleton />}
 
       {briefing && (
         <div className="cb-card overflow-hidden">

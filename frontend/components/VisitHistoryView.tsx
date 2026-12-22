@@ -17,6 +17,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { Skeleton, VisitHistorySkeleton } from "./Skeleton";
 import { t } from "@/lib/i18n";
 import { Allergy, Language, SafetyAlert, Visit } from "@/types/carebridge";
 
@@ -25,6 +26,8 @@ interface VisitHistoryViewProps {
   visits: Visit[];
   patientAllergies?: Allergy[];
   safetyAlerts?: SafetyAlert[];
+  safetyLoading?: boolean;
+  loading?: boolean;
   onAddVisit: () => void;
   onDeleteVisit: (visitId: number) => Promise<void>;
 }
@@ -59,6 +62,8 @@ export function VisitHistoryView({
   visits,
   patientAllergies = [],
   safetyAlerts = [],
+  safetyLoading = false,
+  loading = false,
   onAddVisit,
   onDeleteVisit,
 }: VisitHistoryViewProps) {
@@ -134,6 +139,10 @@ export function VisitHistoryView({
   const uniqueHospitalsCount = new Set(
     visits.map((v) => v.hospital_name.trim().toLowerCase()).filter(Boolean)
   ).size;
+
+  if (loading) {
+    return <VisitHistorySkeleton />;
+  }
 
   return (
     <div className="space-y-5">
@@ -247,7 +256,10 @@ export function VisitHistoryView({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap" aria-busy={safetyLoading || undefined}>
+                      {safetyLoading && clashingMeds.length === 0 && (
+                        <Skeleton className="h-5 w-24 rounded-badge" />
+                      )}
                       {clashingMeds.length > 0 && (
                         <span className="cb-badge px-2.5 py-1 bg-allergy-pill border border-allergy-border text-allergy-text">
                           <AlertTriangle className="w-3 h-3 text-allergy-accent cb-alert-icon-pulse shrink-0" />
