@@ -19,6 +19,7 @@ import {
   Sparkles,
   Stethoscope,
 } from "lucide-react";
+import { BriefingProseSkeleton, Skeleton } from "./Skeleton";
 import { t } from "@/lib/i18n";
 import { fetchDoctorBriefing } from "@/services/api";
 import { DoctorBriefing, Language, PatientProfile, Visit } from "@/types/carebridge";
@@ -28,6 +29,8 @@ interface DashboardViewProps {
   patient: PatientProfile;
   visits: Visit[];
   alertCount: number;
+  memoryLoading?: boolean;
+  safetyLoading?: boolean;
   onGetBriefing: () => void;
   onAddVisit: () => void;
   onOpenAlerts: () => void;
@@ -58,6 +61,8 @@ export function DashboardView({
   patient,
   visits,
   alertCount,
+  memoryLoading = false,
+  safetyLoading = false,
   onGetBriefing,
   onAddVisit,
   onOpenAlerts,
@@ -337,11 +342,7 @@ export function DashboardView({
         {/* <100-Word Clinical Briefing Prose */}
         <div className="px-4 sm:px-6 py-5 border-b border-border">
           {heroLoading && !heroBriefing ? (
-            <div className="space-y-2 animate-pulse max-w-[70ch]">
-              <div className="h-4 w-full rounded bg-surface-muted" />
-              <div className="h-4 w-5/6 rounded bg-surface-muted" />
-              <div className="h-4 w-2/3 rounded bg-surface-muted" />
-            </div>
+            <BriefingProseSkeleton />
           ) : (
             <p className="max-w-[68ch] text-[15px] sm:text-base text-ink leading-[1.68] font-medium">
               {briefingText}
@@ -420,9 +421,14 @@ export function DashboardView({
             <p className="cb-data text-sm font-bold text-ink">
               {patient.next_follow_up_note || "in 1 month"}
             </p>
-            <p className="cb-data text-[11px] text-ink-muted mt-1">
-              {visits.length} {t(lang, "navVisits")} · {uniqueHospitalsCount || 0}{" "}
-              {t(lang, "navHospitals")}
+            <p className="cb-data text-[11px] text-ink-muted mt-1 flex items-center gap-2 flex-wrap">
+              <span>
+                {visits.length} {t(lang, "navVisits")} · {uniqueHospitalsCount || 0}{" "}
+                {t(lang, "navHospitals")}
+              </span>
+              {memoryLoading && (
+                <Skeleton className="h-3.5 w-16 rounded-badge inline-block" />
+              )}
             </p>
           </div>
         </div>
@@ -436,6 +442,9 @@ export function DashboardView({
             <p className="cb-caption">{t(lang, "visitHistorySub")}</p>
           </div>
           <div className="flex items-center gap-2 text-[11px] flex-wrap">
+            {safetyLoading && (
+              <Skeleton className="h-5 w-24 rounded-badge" />
+            )}
             <span className="cb-badge px-2 py-0.5 bg-allergy-pill border border-allergy-border text-allergy-text">
               <AlertTriangle className="w-3 h-3 text-allergy-accent" />
               <span>Allergy Clash</span>

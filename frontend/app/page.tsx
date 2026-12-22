@@ -1,21 +1,46 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Loader2, X } from "lucide-react";
-import { AddVisitView } from "@/components/AddVisitView";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { AlertTriangle, X } from "lucide-react";
 import { AlertsMemoryPanel } from "@/components/AlertsMemoryPanel";
 import { AppShell } from "@/components/AppShell";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { DashboardView } from "@/components/DashboardView";
 import { DoctorBriefingView } from "@/components/DoctorBriefingView";
-import { HospitalDiscoveryView } from "@/components/HospitalDiscoveryView";
 import { LoginView } from "@/components/LoginView";
 import { MemoryView } from "@/components/MemoryView";
-import { PrescriptionVerifyModal } from "@/components/PrescriptionVerifyModal";
 import { ProfileSettingsView } from "@/components/ProfileSettingsView";
+import {
+  AddVisitSkeleton,
+  AppShellSkeleton,
+  HospitalDiscoverySkeleton,
+  PrescriptionVerifyModalSkeleton,
+  VoiceAssistantSkeleton,
+} from "@/components/Skeleton";
 import { VisitHistoryView } from "@/components/VisitHistoryView";
-import VoiceAssistantPanel from "@/components/VoiceAssistantPanel";
 import { t } from "@/lib/i18n";
+
+const AddVisitView = dynamic(
+  () => import("@/components/AddVisitView").then((m) => m.AddVisitView),
+  { ssr: false, loading: () => <AddVisitSkeleton /> }
+);
+const HospitalDiscoveryView = dynamic(
+  () =>
+    import("@/components/HospitalDiscoveryView").then((m) => m.HospitalDiscoveryView),
+  { ssr: false, loading: () => <HospitalDiscoverySkeleton /> }
+);
+const PrescriptionVerifyModal = dynamic(
+  () =>
+    import("@/components/PrescriptionVerifyModal").then(
+      (m) => m.PrescriptionVerifyModal
+    ),
+  { ssr: false, loading: () => <PrescriptionVerifyModalSkeleton /> }
+);
+const VoiceAssistantPanel = dynamic(
+  () => import("@/components/VoiceAssistantPanel"),
+  { ssr: false, loading: () => <VoiceAssistantSkeleton /> }
+);
 import {
   checkSafety,
   clearToken,
@@ -53,7 +78,11 @@ export default function CareBridgeAppPage() {
   const [visits, setVisits] = useState<Visit[]>([]);
   const [memoryItems, setMemoryItems] = useState<MemoryEntry[]>([]);
   const [memoryError, setMemoryError] = useState<string | null>(null);
+  const [memoryLoading, setMemoryLoading] = useState(false);
   const [safetyAlerts, setSafetyAlerts] = useState<SafetyAlert[]>([]);
+  const [safetyLoading, setSafetyLoading] = useState(false);
+  const [bootSlow, setBootSlow] = useState(false);
+  const workspaceReqIdRef = useRef(0);
 
   const [pendingDoc, setPendingDoc] = useState<PrescriptionDocument | null>(null);
   const [selectedHospital, setSelectedHospital] = useState<SelectedHospitalState | null>(null);
@@ -73,42 +102,73 @@ export default function CareBridgeAppPage() {
   };
 
   const loadWorkspaceData = useCallback(async () => {
+    const reqId = ++workspaceReqIdRef.current;
     setErrorBanner(null);
     const [profileRes, visitsRes] = await Promise.all([
       fetchProfile(),
       fetchVisits(),
     ]);
+    if (reqId !== workspaceReqIdRef.current) return;
+
     setPatient(profileRes);
     setVisits(visitsRes);
     if (profileRes.preferred_language === "bn" || profileRes.preferred_language === "en") {
       setLang(profileRes.preferred_language);
     }
 
-    // Load patient memory separately so a memory service error surfaces without blocking visit records
-    try {
-      const memoryRes = await fetchMemory();
-      setMemoryItems(memoryRes.items);
-      setMemoryError(null);
-    } catch (err) {
-      setMemoryItems([]);
-      setMemoryError(err instanceof Error ? err.message : "Failed to load saved health memory.");
-    }
+    // Load patient memory in the background so it never blocks initial workspace render
+    setMemoryLoading(true);
+    void (async () => {
+      try {
+        const memoryRes = await fetchMemory();
+        if (reqId !== workspaceReqIdRef.current) return;
+        setMemoryItems(memoryRes.items);
+        setMemoryError(null);
+      } catch (err) {
+        if (reqId !== workspaceReqIdRef.current) return;
+        setMemoryItems([]);
+        setMemoryError(err instanceof Error ? err.message : "Failed to load saved health memory.");
+      } finally {
+        if (reqId === workspaceReqIdRef.current) {
+          setMemoryLoading(false);
+        }
+      }
+    })();
 
-    // Compute real rule-based safety alerts across recorded medicines/tests
+    // Compute real rule-based safety alerts in the background across recorded medicines/tests
     const allMeds = visitsRes.flatMap((v) => v.medicines.map((m) => m.medicine_name));
     const latestTests = visitsRes[0]?.tests.map((test) => test.test_name) ?? [];
     if (allMeds.length > 0 || latestTests.length > 0) {
-      try {
-        const safetyRes = await checkSafety(allMeds, latestTests);
-        const clashOnly = safetyRes.alerts.filter((a) => a.alert_type === "allergy_clash");
-        setSafetyAlerts(clashOnly);
-      } catch {
-        setSafetyAlerts([]);
-      }
+      setSafetyLoading(true);
+      void (async () => {
+        try {
+          const safetyRes = await checkSafety(allMeds, latestTests);
+          if (reqId !== workspaceReqIdRef.current) return;
+          const clashOnly = safetyRes.alerts.filter((a) => a.alert_type === "allergy_clash");
+          setSafetyAlerts(clashOnly);
+        } catch {
+          if (reqId !== workspaceReqIdRef.current) return;
+          setSafetyAlerts([]);
+        } finally {
+          if (reqId === workspaceReqIdRef.current) {
+            setSafetyLoading(false);
+          }
+        }
+      })();
     } else {
       setSafetyAlerts([]);
+      setSafetyLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!booting) {
+      setBootSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setBootSlow(true), 5000);
+    return () => clearTimeout(timer);
+  }, [booting]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -189,11 +249,15 @@ export default function CareBridgeAppPage() {
         showToast("Smart health memory cleared.");
       } else {
         await forgetMeAccount();
+        workspaceReqIdRef.current += 1;
         setAuthenticated(false);
         setPatient(null);
         setVisits([]);
         setMemoryItems([]);
+        setMemoryError(null);
+        setMemoryLoading(false);
         setSafetyAlerts([]);
+        setSafetyLoading(false);
         setSelectedHospital(null);
         setVisitDrawerOpen(false);
         setAlertsDrawerOpen(false);
@@ -217,11 +281,15 @@ export default function CareBridgeAppPage() {
 
   const handleLogout = async () => {
     await logoutSession();
+    workspaceReqIdRef.current += 1;
     setAuthenticated(false);
     setPatient(null);
     setVisits([]);
     setMemoryItems([]);
+    setMemoryError(null);
+    setMemoryLoading(false);
     setSafetyAlerts([]);
+    setSafetyLoading(false);
     setSelectedHospital(null);
     setVisitDrawerOpen(false);
     setAlertsDrawerOpen(false);
@@ -230,14 +298,9 @@ export default function CareBridgeAppPage() {
 
   if (booting) {
     return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="min-h-screen bg-canvas flex flex-col items-center justify-center gap-3 text-sm font-semibold text-clinical-blue"
-      >
-        <Loader2 className="w-6 h-6 animate-spin text-clinical-teal" />
-        <span>Loading CareBridge...</span>
-      </div>
+      <AppShellSkeleton
+        slowBootMessage={bootSlow ? t(lang, "serverWakingUp") : null}
+      />
     );
   }
 
@@ -307,6 +370,8 @@ export default function CareBridgeAppPage() {
             patient={patient}
             visits={visits}
             alertCount={activeAlertCount}
+            memoryLoading={memoryLoading}
+            safetyLoading={safetyLoading}
             onGetBriefing={() => setScreen("briefing")}
             onAddVisit={() => setVisitDrawerOpen(true)}
             onOpenAlerts={() => setAlertsDrawerOpen(true)}
@@ -347,6 +412,7 @@ export default function CareBridgeAppPage() {
             visits={visits}
             patientAllergies={patient.allergies}
             safetyAlerts={safetyAlerts}
+            safetyLoading={safetyLoading}
             onAddVisit={() => setVisitDrawerOpen(true)}
             onDeleteVisit={async (id) => {
               try {
@@ -372,6 +438,7 @@ export default function CareBridgeAppPage() {
         {screen === "memory" && (
           <MemoryView
             lang={lang}
+            memoryLoading={memoryLoading}
             onBack={() => setScreen("dashboard")}
             onClearMemoryOnly={handleClearMemoryOnly}
             onForgetMeCompletely={handleForgetMeCompletely}
@@ -415,7 +482,9 @@ export default function CareBridgeAppPage() {
                 lang={lang}
                 memoryItems={memoryItems}
                 memoryError={memoryError}
+                memoryLoading={memoryLoading}
                 safetyAlerts={safetyAlerts}
+                safetyLoading={safetyLoading}
                 onOpenMemoryView={() => {
                   setAlertsDrawerOpen(false);
                   setScreen("memory");

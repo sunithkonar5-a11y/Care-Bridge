@@ -10,12 +10,14 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { MemoryListSkeleton } from "./Skeleton";
 import { t } from "@/lib/i18n";
 import { fetchMemory } from "@/services/api";
 import { Language, MemoryEntry } from "@/types/carebridge";
 
 interface MemoryViewProps {
   lang: Language;
+  memoryLoading?: boolean;
   onBack: () => void;
   onClearMemoryOnly: () => Promise<void>;
   onForgetMeCompletely: () => Promise<void>;
@@ -40,6 +42,7 @@ function formatReadableDate(dateStr?: string | null): string {
 
 export function MemoryView({
   lang,
+  memoryLoading = false,
   onBack,
   onClearMemoryOnly,
   onForgetMeCompletely,
@@ -137,14 +140,11 @@ export function MemoryView({
           </div>
         )}
 
-        {loading && items.length === 0 && !error && (
-          <div className="space-y-2.5 animate-pulse">
-            <div className="h-14 rounded-control bg-surface-muted border border-border" />
-            <div className="h-14 rounded-control bg-surface-muted border border-border" />
-          </div>
+        {(loading || memoryLoading) && items.length === 0 && !error && (
+          <MemoryListSkeleton count={3} />
         )}
 
-        {!error && !loading && items.length === 0 && (
+        {!error && !loading && !memoryLoading && items.length === 0 && (
           <div className="cb-card-subtle p-6 text-center text-sm text-ink-muted">
             {t(lang, "noMemoriesYet")}
           </div>

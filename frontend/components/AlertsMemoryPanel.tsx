@@ -9,6 +9,7 @@ import {
   Repeat,
   Trash2,
 } from "lucide-react";
+import { AlertsMemoryRowsSkeleton, AlertsSafetySkeleton } from "./Skeleton";
 import { t } from "@/lib/i18n";
 import { Language, MemoryEntry, SafetyAlert } from "@/types/carebridge";
 
@@ -16,7 +17,9 @@ interface AlertsMemoryPanelProps {
   lang: Language;
   memoryItems: MemoryEntry[];
   memoryError?: string | null;
+  memoryLoading?: boolean;
   safetyAlerts: SafetyAlert[];
+  safetyLoading?: boolean;
   onOpenMemoryView: () => void;
   onForgetHistory: () => void;
 }
@@ -25,7 +28,9 @@ export function AlertsMemoryPanel({
   lang,
   memoryItems,
   memoryError,
+  memoryLoading = false,
   safetyAlerts,
+  safetyLoading = false,
   onOpenMemoryView,
   onForgetHistory,
 }: AlertsMemoryPanelProps) {
@@ -105,10 +110,14 @@ export function AlertsMemoryPanel({
             </div>
           ))}
 
-          {safetyAlerts.length === 0 && (
-            <div className="cb-card-subtle p-3 text-xs text-ink-muted">
-              {t(lang, "noSafetyAlerts")}
-            </div>
+          {safetyLoading ? (
+            <AlertsSafetySkeleton />
+          ) : (
+            safetyAlerts.length === 0 && (
+              <div className="cb-card-subtle p-3 text-xs text-ink-muted">
+                {t(lang, "noSafetyAlerts")}
+              </div>
+            )
           )}
 
           {/* Verified / Patient-Confirmed Memory List */}
@@ -126,7 +135,9 @@ export function AlertsMemoryPanel({
               </button>
             </div>
 
-            {memoryError ? (
+            {memoryLoading && memoryItems.length === 0 ? (
+              <AlertsMemoryRowsSkeleton count={4} />
+            ) : memoryError ? (
               <p className="cb-status-allergy p-2.5 text-xs font-medium break-words">
                 {memoryError}
               </p>
